@@ -36,11 +36,26 @@
     <div id="d-line" class="muted"></div>
     <div id="d-mood" class="muted"></div>
     <div id="d-needs" class="needs"></div>
+    <div id="d-voice" class="voice">
+      <div class="voice-head"><span class="voice-label">Voice</span><strong id="d-accent"></strong></div>
+      <div id="d-yips" class="yips" role="group" aria-label="Yip samples"></div>
+      <div id="d-caution" class="voice-caution"></div>
+      <div id="d-caution-last" class="muted voice-last"></div>
+      <ul id="d-caution-log" class="caution-log" aria-label="Caution changes"></ul>
+    </div>
   </section>
 
   <section class="card">
     <h2>Citizens</h2>
     <div id="citizens" class="chips"></div>
+  </section>
+
+  <section class="card" id="voices">
+    <h2>Voices</h2>
+    <div id="voice-accents" class="accent-list"></div>
+    <div id="voice-table"></div>
+    <div id="voice-resets" class="voice-resets"></div>
+    <button id="zero-caution" type="button" class="pill zero-caution" aria-pressed="false">Set town caution to zero</button>
   </section>
 
   <section class="card">

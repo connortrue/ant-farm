@@ -2,7 +2,7 @@
 // The town simulation comes from town.mjs (citizens, jobs, needs, mood, day cycle).
 import {
   createTown, stepTown, townSummary, clockOf, dayOf, hoursOf, seasonOf, moodBand,
-  isLotOpen, TICK_HZ, DAY_TICKS,
+  isLotOpen, voiceReadout, resetCaution, setTownCautionToZero, TICK_HZ, DAY_TICKS,
 } from './town.mjs';
 
 const canvas = document.getElementById('view');
@@ -18,8 +18,27 @@ const dLine = document.getElementById('d-line');
 const dMood = document.getElementById('d-mood');
 const dNeeds = document.getElementById('d-needs');
 const dClose = document.getElementById('d-close');
+const dAccent = document.getElementById('d-accent');
+const dYips = document.getElementById('d-yips');
+const dCaution = document.getElementById('d-caution');
+const dCautionLast = document.getElementById('d-caution-last');
+const dCautionLog = document.getElementById('d-caution-log');
+const voicesAccents = document.getElementById('voice-accents');
+const voicesTable = document.getElementById('voice-table');
+const voicesReset = document.getElementById('voice-resets');
+const zeroBtn = document.getElementById('zero-caution');
 
-const state = createTown({ seed: 7, citizens: 6 });
+// Accent recipes, caution values and drift limits live in rules/accents.json.
+let rules;
+try {
+  const res = await fetch('./rules/accents.json', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  rules = await res.json();
+} catch (err) {
+  statusEl.textContent = 'Could not load rules/accents.json';
+  throw err;
+}
+const state = createTown({ seed: 7, citizens: 6, rules });
 
 // ---- speed and pause -------------------------------------------------------
 let speed = 1;
@@ -38,6 +57,42 @@ for (const btn of speedBtns) {
   });
 }
 dClose.addEventListener('click', () => select(null));
+
+// ---- yip playback ----------------------------------------------------------
+let audioCtx = null;
+function playYip(sample) {
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor || !sample) return false;
+  if (!audioCtx) audioCtx = new AudioCtor();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const filter = audioCtx.createBiquadFilter();
+  const gain = audioCtx.createGain();
+  osc.type = sample.yipShape > 0.6 ? 'sawtooth' : sample.yipShape < 0.3 ? 'sine' : 'triangle';
+  osc.frequency.setValueAtTime(sample.baseFrequency, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(60, sample.endFrequency), now + sample.duration);
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(sample.formant, now);
+  filter.Q.setValueAtTime(3 + sample.yipShape * 5, now);
+  const attack = 0.01 + (1 - sample.yipShape) * 0.04;
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.exponentialRampToValueAtTime(0.16, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + sample.duration);
+  osc.connect(filter).connect(gain).connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + sample.duration + 0.02);
+  return true;
+}
+dYips.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-yip]');
+  if (!btn || !selectedId) return;
+  const c = citizenById(selectedId);
+  if (!c) return;
+  const r = voiceReadout(state, c);
+  const sample = r.yips.find((y) => String(y.index) === btn.dataset.yip);
+  if (sample) playYip(sample);
+});
 
 // ---- helpers ---------------------------------------------------------------
 const MOOD_COLORS = {
@@ -98,6 +153,7 @@ function select(id) {
   selectedId = id;
   renderChips();
   renderDetail();
+  renderVoices();
 }
 
 // ---- drawing ---------------------------------------------------------------
@@ -291,7 +347,140 @@ function renderDetail() {
     row.append(name, bar, num);
     dNeeds.append(row);
   }
+  renderVoice(c);
 }
+
+// ---- voices and caution readout --------------------------------------------
+let yipSig = '';
+let cautionLogSig = '';
+function renderVoice(c) {
+  const r = voiceReadout(state, c);
+  dAccent.textContent = r.accentName;
+  const sig = `${c.id}|${r.accentId}|${r.driftAccentId || ''}|${r.driftAmount}`;
+  if (sig !== yipSig) {
+    yipSig = sig;
+    dYips.textContent = '';
+    for (const y of r.yips) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill small yip-btn';
+      b.dataset.yip = String(y.index);
+      b.textContent = `▶ ${y.index}`;
+      b.title = `${y.accentName} yip ${y.index}`;
+      b.setAttribute('aria-label', `Play ${y.accentName} yip ${y.index}`);
+      dYips.append(b);
+    }
+  }
+  dCaution.textContent = `Caution: ${r.caution.number} toward ${r.caution.accentName} · own accent ${r.ownCaution}`;
+  dCautionLast.textContent = r.lastChange
+    ? `Last change: Day ${r.lastChange.day} — ${r.lastChange.reason}`
+    : 'Last change: none yet';
+  const last = r.changes.length ? r.changes[r.changes.length - 1] : null;
+  const lSig = `${c.id}|${r.changes.length}|${last ? `${last.day}:${last.accentId}:${last.after}` : ''}`;
+  if (lSig !== cautionLogSig) {
+    cautionLogSig = lSig;
+    dCautionLog.textContent = '';
+    for (const ch of r.changes.slice().reverse()) {
+      const li = document.createElement('li');
+      li.textContent = ch.before == null
+        ? `Day ${ch.day}: ${ch.reason} (now ${ch.after})`
+        : `Day ${ch.day}: ${ch.accentName} ${ch.before} → ${ch.after} — ${ch.reason}`;
+      dCautionLog.append(li);
+    }
+  }
+}
+
+function renderVoices() {
+  const present = [];
+  for (const h of rules.homelands) {
+    const count = state.citizens.filter((c) => c.homeland === h.id).length;
+    if (count) present.push({ ...h, count });
+  }
+  voicesAccents.textContent = '';
+  for (const h of present) {
+    const row = document.createElement('div');
+    row.className = 'accent-row';
+    const name = document.createElement('strong');
+    name.textContent = h.accent;
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    meta.textContent = `${h.name} · ${h.count} ${h.count === 1 ? 'speaker' : 'speakers'}`;
+    row.append(name, meta);
+    voicesAccents.append(row);
+  }
+
+  const c = selectedId ? citizenById(selectedId) : null;
+  voicesTable.textContent = '';
+  if (!c) {
+    const p = document.createElement('p');
+    p.className = 'muted voice-empty';
+    p.textContent = 'Select a citizen to see their accent, contact hours and caution.';
+    voicesTable.append(p);
+  } else {
+    const cap = document.createElement('div');
+    cap.className = 'muted voice-caption';
+    cap.textContent = `${c.name} — contact and caution by accent`;
+    const table = document.createElement('table');
+    table.className = 'voice-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const label of ['Accent', 'Hours', 'Caution', 'Trend']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    const tbody = document.createElement('tbody');
+    for (const h of present) {
+      const tr = document.createElement('tr');
+      if (h.id === c.homeland) tr.className = 'own';
+      const tdAccent = document.createElement('td');
+      tdAccent.textContent = h.accent;
+      const tdHours = document.createElement('td');
+      tdHours.textContent = `${(c.contactHours[h.id] || 0).toFixed(1)} h`;
+      const tdCaution = document.createElement('td');
+      tdCaution.textContent = String(Math.round((c.caution[h.id] || 0) * 10) / 10);
+      const tdTrend = document.createElement('td');
+      const trend = c.cautionTrend[h.id] || 'steady';
+      tdTrend.className = `trend ${trend}`;
+      tdTrend.textContent = trend === 'falling' ? '↓ falling' : trend === 'rising' ? '↑ rising' : '→ steady';
+      tr.append(tdAccent, tdHours, tdCaution, tdTrend);
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    voicesTable.append(cap, table);
+  }
+  zeroBtn.setAttribute('aria-pressed', String(!!state.zeroCaution));
+  zeroBtn.textContent = state.zeroCaution ? 'Town caution is zero' : 'Set town caution to zero';
+}
+
+function buildVoiceResets() {
+  voicesReset.textContent = '';
+  for (const c of state.citizens) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill small reset-caution';
+    b.dataset.citizen = c.id;
+    b.textContent = `Reset ${c.name}`;
+    b.setAttribute('aria-label', `Reset ${c.name}'s caution to zero`);
+    b.addEventListener('click', () => {
+      resetCaution(state, c.id);
+      renderVoices();
+      renderLog();
+      renderDetail();
+    });
+    voicesReset.append(b);
+  }
+  zeroBtn.addEventListener('click', () => {
+    const on = !state.zeroCaution;
+    setTownCautionToZero(state, on);
+    renderVoices();
+    renderLog();
+    renderDetail();
+  });
+}
+
 function renderLog() {
   const events = state.events;
   const slice = events.slice(-40).reverse();
@@ -332,6 +521,7 @@ function frame(now) {
     renderStatus();
     renderLog();
     renderDetail();
+    renderVoices();
     // keep chip labels fresh without rebuilding each frame
     if (chipsEl.children.length !== state.citizens.length) renderChips();
     else {
@@ -354,7 +544,12 @@ renderChips();
 renderStatus();
 renderLog();
 renderDetail();
+buildVoiceResets();
+renderVoices();
 requestAnimationFrame(frame);
 
 // expose a tiny hook so the page can be checked by a test harness
-window.__belfry = { state, get speed() { return speed; }, get paused() { return paused; }, dayOf, clockOf, seasonOf };
+window.__belfry = {
+  state, rules, get speed() { return speed; }, get paused() { return paused; },
+  dayOf, clockOf, seasonOf, voiceReadout, resetCaution, setTownCautionToZero, playYip,
+};

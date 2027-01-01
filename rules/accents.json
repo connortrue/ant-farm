@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "note": "Invented for the Belfry town sim. No real people, culture or language is named. Recipes, caution and drift values live here, not in code.",
+  "homelands": [
+    {
+      "id": "north",
+      "name": "Northmark",
+      "accent": "north accent",
+      "seed": 1103,
+      "recipe": { "pitchOffset": -5.0, "rhythm": 0.62, "vowelShift": 0.82, "yipShape": 0.25 }
+    },
+    {
+      "id": "east",
+      "name": "Eastfen",
+      "accent": "east accent",
+      "seed": 2207,
+      "recipe": { "pitchOffset": -2.0, "rhythm": 0.48, "vowelShift": 0.92, "yipShape": 0.5 }
+    },
+    {
+      "id": "south",
+      "name": "Southmere",
+      "accent": "south accent",
+      "seed": 3319,
+      "recipe": { "pitchOffset": 0.0, "rhythm": 0.36, "vowelShift": 1.0, "yipShape": 0.15 }
+    },
+    {
+      "id": "west",
+      "name": "Westmere",
+      "accent": "west accent",
+      "seed": 4421,
+      "recipe": { "pitchOffset": 2.5, "rhythm": 0.55, "vowelShift": 1.12, "yipShape": 0.65 }
+    },
+    {
+      "id": "hill",
+      "name": "Highvale",
+      "accent": "hill accent",
+      "seed": 5531,
+      "recipe": { "pitchOffset": 4.5, "rhythm": 0.28, "vowelShift": 1.22, "yipShape": 0.85 }
+    },
+    {
+      "id": "river",
+      "name": "Riverbend",
+      "accent": "river accent",
+      "seed": 6607,
+      "recipe": { "pitchOffset": -3.5, "rhythm": 0.74, "vowelShift": 0.72, "yipShape": 0.4 }
+    }
+  ],
+  "voice": {
+    "yipsPerCitizen": 4,
+    "baseFrequency": 210,
+    "yipSeconds": 0.22
+  },
+  "caution": {
+    "min": 0,
+    "max": 100,
+    "ownStart": 5,
+    "outsideStart": 35,
+    "fallPerHour": 2.5,
+    "risePerDay": 1.5,
+    "noContactDays": 2,
+    "highThreshold": 60,
+    "maxAbstainChance": 0.5,
+    "kindWeights": { "job": 1.0, "trade": 0.9, "help": 0.8 }
+  },
+  "drift": {
+    "maxAmount": 0.25,
+    "gainPerContactHour": 0.03,
+    "decayPerDay": 0.02,
+    "minAmount": 0.02
+  }
+}

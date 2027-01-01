@@ -1,0 +1,28 @@
+T-801 red run 2027-01-01T19:42:28Z
+command: node --test tests/accents.test.mjs
+file:///workspace/chats/638657e08997962a0d6f5676/ant-farm-t801/tests/accents.test.mjs:9
+  partnerWeight, abstainChance, pickPartner, runSocialRound,
+                 ^^^^^^^^^^^^^
+SyntaxError: The requested module '../town.mjs' does not provide an export named 'abstainChance'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:455:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:553:5)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.1
+✖ tests/accents.test.mjs (125.169288ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 141.895692
+
+✖ failing tests:
+
+test at tests/accents.test.mjs:1:1
+✖ tests/accents.test.mjs (125.169288ms)
+  'test failed'
+exit code: 1
