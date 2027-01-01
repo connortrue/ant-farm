@@ -354,6 +354,17 @@ test('readout: voice readout shows the accent, caution number and last change wi
   }
 });
 
+test('readout: when all homelands tie at zero, the readout names the citizen own homeland', () => {
+  const state = createTown({ seed: 7, citizens: 6, rules });
+  setTownCautionToZero(state, true);
+  for (const c of state.citizens) {
+    const r = voiceReadout(state, c);
+    assert.equal(r.caution.number, 0);
+    assert.equal(r.caution.accentId, c.homeland);
+    assert.equal(r.caution.accentName, accentRecipe(rules, c.homeland).accent);
+  }
+});
+
 test('town loop: days, dawn, weather, needs, mood and determinism still work', () => {
   const state = createTown({ seed: 11, citizens: 6, rules });
   const start = state.tick;

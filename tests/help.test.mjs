@@ -181,6 +181,26 @@ test('asks: no asks on a road or asleep, and a pending ask drops if night comes'
   assert.equal(a.help.pendingAskId, null, 'the question mark clears');
 });
 
+test('asks: one open ask per asker, and a second ask is refused with a clear reason', () => {
+  const state = readyTown(3);
+  const [a, b, c] = state.citizens;
+  const first = sendHelpAsk(state, a.id, b.id);
+  assert.equal(first.ok, true);
+  assert.equal(first.ask.status, 'pending');
+  const second = sendHelpAsk(state, a.id, c.id);
+  assert.equal(second.ok, false);
+  assert.match(second.reason, /already has an open help ask/i);
+  assert.equal(state.help.asks.length, 1, 'no second ask is created');
+  assert.equal(a.help.pendingAskId, first.ask.id);
+  const accepted = answerHelpAsk(state, first.ask.id, { roll: 0 });
+  assert.equal(accepted.ok, true);
+  assert.equal(first.ask.status, 'accepted');
+  const third = sendHelpAsk(state, a.id, c.id);
+  assert.equal(third.ok, false);
+  assert.match(third.reason, /already has an open help ask/i);
+  assert.equal(state.help.asks.filter((x) => x.askerId === a.id && (x.status === 'pending' || x.status === 'accepted')).length, 1);
+});
+
 test('asks: one help task a day per helper', () => {
   const state = readyTown(3);
   const [a, b, c] = state.citizens;

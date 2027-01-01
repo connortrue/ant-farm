@@ -1,5 +1,6 @@
 // T-803 help asks, odd jobbers, own tasks and save/load.
 // Pure ESM helpers shared with town.mjs; no DOM.
+import { addExtraTownLots } from './caravans.mjs';
 
 const DAY_TICKS = 14400;
 const ACCENT_HOURS_PER_TICK = 24 / DAY_TICKS;
@@ -324,6 +325,8 @@ export function sendHelpAsk(state, askerId, helperId, taskSpec = null, options =
   if (!asker || !helper || asker === helper) return { ok: false, reason: 'pick one other citizen' };
   const askerBlock = helpAskBlockReason(state, asker);
   if (askerBlock) return { ok: false, reason: askerBlock };
+  const openAsk = state.help.asks.find((a) => a.askerId === asker.id && (a.status === 'pending' || a.status === 'accepted'));
+  if (openAsk) return { ok: false, reason: `${asker.name} already has an open help ask` };
   const helperBlock = helpAcceptBlockReason(state, helper);
   if (helperBlock) return { ok: false, reason: helperBlock };
   const resolved = resolveHelpTask(state, asker, taskSpec);
@@ -550,6 +553,7 @@ export function loadTown(text, rules = null) {
   if (Array.isArray(state.towns) && state.towns.length) {
     const firstTownId = state.towns[0].id;
     for (const l of state.lots) if (!l.townId) l.townId = firstTownId;
+    addExtraTownLots(state);
     for (const c of state.citizens) {
       if (!c.townId) c.townId = firstTownId;
       if (typeof c.onRoad !== 'boolean') c.onRoad = false;

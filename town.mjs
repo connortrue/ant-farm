@@ -8,7 +8,7 @@
 import {
   makeOddJobs, makeCitizenHelp, makeOwnTask, resetHelpDay, updateHelp,
 } from './help.mjs';
-import { makeCaravanState, updateCaravans } from './caravans.mjs';
+import { makeCaravanState, updateCaravans, addExtraTownLots } from './caravans.mjs';
 export {
   SAVE_VERSION, saveTown, loadTown,
   oddJobberSlots, isAsleep, isOnRoad, isOwnTasksDone, hoursUntilNeedDue,
@@ -87,17 +87,6 @@ export const LOT_DEFS = [
   { type: 'tavern', name: 'Tavern', open: [16, 24], x: -6, z: 11, jobs: 2 },
   { type: 'therapist_house', name: 'Therapy House', open: [8, 18], x: 16, z: -13, jobs: 1 },
   { type: 'house', name: 'Houses', open: [0, 24], x: 0, z: 16, jobs: 0 },
-];
-
-// Smaller lot layout for each town after the first. Positions are offsets from
-// the town centre, which comes from rules.caravans.towns.
-const EXTRA_TOWN_LOTS = [
-  { type: 'town_hall', label: 'Hall', open: [8, 17], dx: 0, dz: -8, jobs: 2 },
-  { type: 'market', label: 'Market', open: [7, 19], dx: -7, dz: -2, jobs: 2 },
-  { type: 'farm', label: 'Farm', open: [6, 18], dx: 8, dz: -3, jobs: 2 },
-  { type: 'workshop', label: 'Workshop', open: [6, 18], dx: 7, dz: 6, jobs: 2 },
-  { type: 'garden', label: 'Garden', open: [0, 24], dx: -6, dz: 7, jobs: 1 },
-  { type: 'house', label: 'Houses', open: [0, 24], dx: 0, dz: 11, jobs: 0 },
 ];
 
 export const FIRST_NAMES = ['Ada', 'Bram', 'Cora', 'Dell', 'Elin', 'Fenn', 'Gale', 'Hana', 'Ivor', 'Juno', 'Kell', 'Lark'];
@@ -528,10 +517,15 @@ export function voiceReadout(state, c, rules = state.rules) {
   const accentName = drifted ? `${h.accent} (slight ${driftName} drift ${Math.round(drift.amount * 100)}%)` : h.accent;
   let topId = rules.homelands[0].id;
   let topVal = -1;
+  let allSame = true;
+  let firstVal = null;
   for (const row of rules.homelands) {
     const v = c.caution[row.id] ?? 0;
+    if (firstVal === null) firstVal = v;
+    else if (v !== firstVal) allSame = false;
     if (v > topVal) { topVal = v; topId = row.id; }
   }
+  if (allSame) topId = c.homeland;
   const resolve = (ch) => ({ ...ch, accentName: homelandRow(rules, ch.accentId).accent });
   const changes = c.cautionLog.map(resolve);
   const lastChange = changes.length ? changes[changes.length - 1] : null;
@@ -639,24 +633,6 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
   }));
   const firstTown = towns[0];
   const lots = LOT_DEFS.map((l, i) => ({ ...l, id: `lot_${i + 1}`, townId: firstTown.id, active: true, index: i }));
-  for (let ti = 1; ti < towns.length; ti++) {
-    const town = towns[ti];
-    for (const def of EXTRA_TOWN_LOTS) {
-      const index = lots.length;
-      lots.push({
-        type: def.type,
-        name: `${town.name} ${def.label}`,
-        open: [...def.open],
-        x: round1(town.x + def.dx),
-        z: round1(town.z + def.dz),
-        jobs: def.jobs,
-        id: `lot_${index + 1}`,
-        townId: town.id,
-        active: true,
-        index,
-      });
-    }
-  }
   const state = {
     seed,
     tick: startTick, // start at 06:00 on day 1
@@ -675,6 +651,7 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
     oddJobs: makeOddJobs(rules),
     caravans: makeCaravanState(),
   };
+  addExtraTownLots(state);
   const homes = lots.find((l) => l.townId === firstTown.id && l.type === 'house') || lots.find((l) => l.type === 'house');
   const workLots = lots.filter((l) => l.townId === firstTown.id && l.jobs > 0);
   for (let i = 0; i < citizens; i++) {

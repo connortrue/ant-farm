@@ -72,3 +72,10 @@ New `tests/caravans.test.mjs` covers:
 6. Shortage sets hungry/thirsty and lowers mood; empty need turns the party back, logs the reason, and returns members to origin.
 7. Members on the road cannot ask for help, be asked, or take a bell-board task.
 8. T-801 and T-803 test files still pass unchanged.
+
+## Blind-check fixes
+
+- T-803: one open ask per asker; a new ask while a pending or accepted ask exists is refused with "already has an open help ask".
+- T-800: returning caravans keep draining supplies and member needs every tick on the way home, with road needs accumulated to three decimals so small per-tick changes are kept.
+- T-800: `loadTown` backfills missing town lots, so Eastmere gets its lots and arrivals get a home lot and a workplace lot in Eastmere.
+- T-801: when all homeland caution values tie, `voiceReadout` names the citizen's own homeland.

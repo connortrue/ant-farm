@@ -7,6 +7,7 @@ import {
   createTown, stepTown, runTick, dayOf, isOnRoad,
   sendHelpAsk, helpAskBlockReason, helpHelpersFor,
   sendCaravan, updateCaravans, travelLog, roadTravelTicks,
+  saveTown, loadTown,
 } from '../town.mjs';
 
 const rules = JSON.parse(readFileSync(new URL('../rules/accents.json', import.meta.url), 'utf8'));
@@ -258,6 +259,26 @@ test('shortage: empty supplies make the party hungry and thirsty, drop mood, and
   assert.equal(car.events.some((e) => /returned/i.test(e.text)), true);
 });
 
+test('drain: a returning caravan keeps draining supplies and needs on the way home', () => {
+  const state = createTown({ seed: 7, citizens: 2, rules });
+  const [origin, dest] = state.towns;
+  const [a] = state.citizens;
+  const res = sendCaravan(state, {
+    originTownId: origin.id, destTownId: dest.id, memberIds: [a.id], food: 5, water: 0, goods: 0,
+  });
+  assert.equal(res.ok, true, res.reason);
+  const car = res.caravan;
+  stepTown(state, 2000);
+  assert.equal(car.status, 'returning');
+  const turnedFood = car.supplies.food;
+  const turnedHunger = a.needs.hunger;
+  stepTown(state, 200);
+  assert.equal(car.status, 'returning');
+  closeTo(car.supplies.food, turnedFood - rules.caravans.foodPerMemberPerHour * (200 / 600), 0.02, 'food drains on return');
+  assert.ok(car.supplies.food < turnedFood);
+  assert.ok(a.needs.hunger > turnedHunger, 'member hunger keeps running on return');
+});
+
 // ---- no help on the road -----------------------------------------------------
 
 test('road: members cannot ask for help, be asked, or take a bell-board task', () => {
@@ -284,6 +305,37 @@ test('road: members cannot ask for help, be asked, or take a bell-board task', (
   // Another citizen can still use the bell board normally.
   readyCitizenForHelp(state, c, 9);
   assert.equal(helpHelpersFor(state, c).some((h) => h.id === b.id), true);
+});
+
+test('load: a pre-T-800 save gets Eastmere lots and arrivals get a home and work lot there', () => {
+  const state = createTown({ seed: 7, citizens: 3, rules });
+  const old = JSON.parse(saveTown(state));
+  delete old.state.towns;
+  delete old.state.caravans;
+  for (const l of old.state.lots) delete l.townId;
+  for (const c of old.state.citizens) {
+    delete c.townId;
+    delete c.onRoad;
+    delete c.caravanId;
+  }
+  const loaded = loadTown(JSON.stringify(old), rules);
+  assert.deepEqual(loaded.towns.map((t) => t.id), ['belfry', 'eastmere']);
+  const eastmereLots = loaded.lots.filter((l) => l.townId === 'eastmere');
+  assert.ok(eastmereLots.length >= 4, 'Eastmere gets its lots on load');
+  assert.ok(eastmereLots.some((l) => l.type === 'house'));
+  assert.ok(eastmereLots.some((l) => l.jobs > 0));
+  const [a] = loaded.citizens;
+  const res = sendCaravan(loaded, {
+    originTownId: 'belfry', destTownId: 'eastmere', memberIds: [a.id], food: 3, water: 4, goods: 1,
+  });
+  assert.equal(res.ok, true, res.reason);
+  stepTown(loaded, roadTravelTicks(rules.caravans.roads[0], rules));
+  assert.equal(res.caravan.status, 'arrived');
+  const home = loaded.lots.find((l) => l.id === a.homeLot);
+  const work = loaded.lots.find((l) => l.id === a.workplaceLot);
+  assert.equal(home && home.townId, 'eastmere', 'home lot is in Eastmere');
+  assert.equal(work && work.townId, 'eastmere', 'workplace lot is in Eastmere');
+  assert.equal(a.townId, 'eastmere');
 });
 
 // ---- travel log details ------------------------------------------------------

@@ -38,6 +38,42 @@ export function makeCaravanState() {
   return { nextId: 1, list: [] };
 }
 
+// Smaller lot layout for each town after the first. Positions are offsets from
+// the town centre, which comes from rules.caravans.towns.
+export const EXTRA_TOWN_LOTS = [
+  { type: 'town_hall', label: 'Hall', open: [8, 17], dx: 0, dz: -8, jobs: 2 },
+  { type: 'market', label: 'Market', open: [7, 19], dx: -7, dz: -2, jobs: 2 },
+  { type: 'farm', label: 'Farm', open: [6, 18], dx: 8, dz: -3, jobs: 2 },
+  { type: 'workshop', label: 'Workshop', open: [6, 18], dx: 7, dz: 6, jobs: 2 },
+  { type: 'garden', label: 'Garden', open: [0, 24], dx: -6, dz: 7, jobs: 1 },
+  { type: 'house', label: 'Houses', open: [0, 24], dx: 0, dz: 11, jobs: 0 },
+];
+
+export function addExtraTownLots(state) {
+  const lots = state.lots || (state.lots = []);
+  const towns = state.towns || [];
+  for (let ti = 1; ti < towns.length; ti++) {
+    const town = towns[ti];
+    if (lots.some((l) => l.townId === town.id)) continue;
+    for (const def of EXTRA_TOWN_LOTS) {
+      const index = lots.length;
+      lots.push({
+        type: def.type,
+        name: `${town.name} ${def.label}`,
+        open: [...def.open],
+        x: round1(town.x + def.dx),
+        z: round1(town.z + def.dz),
+        jobs: def.jobs,
+        id: `lot_${index + 1}`,
+        townId: town.id,
+        active: true,
+        index,
+      });
+    }
+  }
+  return lots;
+}
+
 function caravanRules(state) {
   const r = state.rules && state.rules.caravans;
   if (!r) throw new Error('rules.caravans is missing (rules/accents.json)');
@@ -231,10 +267,10 @@ function drainStep(state, car, cr, dt) {
   const seasonRate = [1, 1.1, 1, 1.25][((state.season | 0) % 4 + 4) % 4];
   for (const c of members) {
     // Normal needs keep running on the road too.
-    c.needs.hunger = round1(clamp(c.needs.hunger + dt * 0.28 * seasonRate, 0, 100));
-    c.needs.rest = round1(clamp(c.needs.rest - dt * 0.8, 0, 100));
-    c.needs.social = round1(clamp(c.needs.social + dt * 0.16, 0, 100));
-    c.needs.fun = round1(clamp(c.needs.fun + dt * 0.12, 0, 100));
+    c.needs.hunger = round3(clamp(c.needs.hunger + dt * 0.28 * seasonRate, 0, 100));
+    c.needs.rest = round3(clamp(c.needs.rest - dt * 0.8, 0, 100));
+    c.needs.social = round3(clamp(c.needs.social + dt * 0.16, 0, 100));
+    c.needs.fun = round3(clamp(c.needs.fun + dt * 0.12, 0, 100));
     if (shortages > 0) {
       const drop = cr.shortageMoodDropPerHour * hoursStep * shortages;
       c.mood = round2(clamp(c.mood - drop, 0, 100));
@@ -284,6 +320,7 @@ export function updateCaravans(state) {
         );
       }
     } else if (car.status === 'returning') {
+      drainStep(state, car, cr, dt);
       const elapsed = state.tick - car.returnStartTick;
       const back = clamp(elapsed / Math.max(1, car.returnTicks), 0, 1);
       car.progress = clamp(car.turnProgress * (1 - back), 0, 1);
