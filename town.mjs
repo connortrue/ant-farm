@@ -8,11 +8,16 @@
 import {
   makeOddJobs, makeCitizenHelp, makeOwnTask, resetHelpDay, updateHelp,
 } from './help.mjs';
+import { makeCaravanState, updateCaravans } from './caravans.mjs';
 export {
   SAVE_VERSION, saveTown, loadTown,
   oddJobberSlots, isAsleep, isOnRoad, isOwnTasksDone, hoursUntilNeedDue,
   helpYesChance, helpAskBlockReason, helpHelpersFor, sendHelpAsk, answerHelpAsk, helpReadout,
 } from './help.mjs';
+export {
+  makeCaravanState, sendCaravan, updateCaravans, travelLog,
+  roadTravelTicks, roadBetweenTowns, stampTick, townById,
+} from './caravans.mjs';
 
 export const TICK_HZ = 10;
 export const DAY_TICKS = 14400;
@@ -82,6 +87,17 @@ export const LOT_DEFS = [
   { type: 'tavern', name: 'Tavern', open: [16, 24], x: -6, z: 11, jobs: 2 },
   { type: 'therapist_house', name: 'Therapy House', open: [8, 18], x: 16, z: -13, jobs: 1 },
   { type: 'house', name: 'Houses', open: [0, 24], x: 0, z: 16, jobs: 0 },
+];
+
+// Smaller lot layout for each town after the first. Positions are offsets from
+// the town centre, which comes from rules.caravans.towns.
+const EXTRA_TOWN_LOTS = [
+  { type: 'town_hall', label: 'Hall', open: [8, 17], dx: 0, dz: -8, jobs: 2 },
+  { type: 'market', label: 'Market', open: [7, 19], dx: -7, dz: -2, jobs: 2 },
+  { type: 'farm', label: 'Farm', open: [6, 18], dx: 8, dz: -3, jobs: 2 },
+  { type: 'workshop', label: 'Workshop', open: [6, 18], dx: 7, dz: 6, jobs: 2 },
+  { type: 'garden', label: 'Garden', open: [0, 24], dx: -6, dz: 7, jobs: 1 },
+  { type: 'house', label: 'Houses', open: [0, 24], dx: 0, dz: 11, jobs: 0 },
 ];
 
 export const FIRST_NAMES = ['Ada', 'Bram', 'Cora', 'Dell', 'Elin', 'Fenn', 'Gale', 'Hana', 'Ivor', 'Juno', 'Kell', 'Lark'];
@@ -267,8 +283,10 @@ function updateAccentContact(state) {
   const cs = state.citizens;
   for (let i = 0; i < cs.length; i++) {
     const a = cs[i];
+    if (a.onRoad) continue;
     for (let j = i + 1; j < cs.length; j++) {
       const b = cs[j];
+      if (b.onRoad) continue;
       if (a.targetLot !== b.targetLot) continue;
       if (a.state === 'resting' && b.state === 'resting') continue;
       if (Math.hypot(a.x - b.x, a.z - b.z) > CONTACT_RADIUS) continue;
@@ -431,7 +449,8 @@ export function runSocialRound(state, options = {}) {
   const rules = state.rules;
   let salt = 0;
   for (const c of state.citizens) {
-    const others = state.citizens.filter((o) => o !== c);
+    if (c.onRoad) continue;
+    const others = state.citizens.filter((o) => o !== c && !o.onRoad);
     const coworkers = others.filter((o) => o.workplaceLot === c.workplaceLot);
     const entries = [
       { kind: 'job', pool: coworkers, picked: (p) => `chose to work beside ${p.name}`, refused: 'kept to own tasks', hours: 0.5, contact: 'worked beside' },
@@ -558,18 +577,24 @@ export function chooseJobs(state) {
   }
   const taken = new Set();
   const assigned = [];
+  const firstTownId = state.towns && state.towns[0] ? state.towns[0].id : null;
   for (const c of state.citizens) {
+    const townId = c.townId || firstTownId;
     for (const lot of state.lots) {
+      if (townId && lot.townId && lot.townId !== townId) continue;
       const row = LOT_JOBS[lot.type] || [];
       c.skills = c.skills || {};
       for (const jobId of row) c.skills[jobId] = Math.max(c.skills[jobId] || 0, 0.2);
     }
   }
   for (const c of state.citizens) {
+    if (c.onRoad) continue;
+    const townId = c.townId || firstTownId;
     let best = null;
     for (let si = 0; si < slots.length; si++) {
       if (taken.has(si)) continue;
       const lot = slots[si];
+      if (townId && lot.townId && lot.townId !== townId) continue;
       for (const jobId of LOT_JOBS[lot.type] || []) {
         const dist = Math.hypot(lot.x - c.x, lot.z - c.z);
         const score = scoreChoice(c, lot, jobId, dist, { tod });
@@ -601,13 +626,45 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
     throw new Error('rules.help is missing (rules/accents.json)');
   }
   const rand = mulberry32(seed);
+  const caravanRules = rules.caravans && Array.isArray(rules.caravans.towns) && rules.caravans.towns.length
+    ? rules.caravans
+    : { towns: [{ id: 'belfry', name: 'Belfry', color: '#f2c14e', x: 0, z: 2, stock: { food: 80, water: 80, goods: 10 } }] };
+  const towns = caravanRules.towns.map((t) => ({
+    id: t.id,
+    name: t.name,
+    color: t.color,
+    x: t.x,
+    z: t.z,
+    stock: { food: 0, water: 0, goods: 0, ...(t.stock || {}) },
+  }));
+  const firstTown = towns[0];
+  const lots = LOT_DEFS.map((l, i) => ({ ...l, id: `lot_${i + 1}`, townId: firstTown.id, active: true, index: i }));
+  for (let ti = 1; ti < towns.length; ti++) {
+    const town = towns[ti];
+    for (const def of EXTRA_TOWN_LOTS) {
+      const index = lots.length;
+      lots.push({
+        type: def.type,
+        name: `${town.name} ${def.label}`,
+        open: [...def.open],
+        x: round1(town.x + def.dx),
+        z: round1(town.z + def.dz),
+        jobs: def.jobs,
+        id: `lot_${index + 1}`,
+        townId: town.id,
+        active: true,
+        index,
+      });
+    }
+  }
   const state = {
     seed,
     tick: startTick, // start at 06:00 on day 1
     season: 0,
     weather: 'clear',
     weatherUntil: startTick + 3000,
-    lots: LOT_DEFS.map((l, i) => ({ ...l, id: `lot_${i + 1}`, active: true, index: i })),
+    towns,
+    lots,
     citizens: [],
     events: [],
     lastJobs: [],
@@ -616,11 +673,13 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
     zeroCaution: false,
     help: { nextAskId: 1, asks: [] },
     oddJobs: makeOddJobs(rules),
+    caravans: makeCaravanState(),
   };
-  const homes = state.lots.find((l) => l.type === 'house');
+  const homes = lots.find((l) => l.townId === firstTown.id && l.type === 'house') || lots.find((l) => l.type === 'house');
+  const workLots = lots.filter((l) => l.townId === firstTown.id && l.jobs > 0);
   for (let i = 0; i < citizens; i++) {
     const job = JOBS[Math.floor(rand() * JOBS.length)];
-    const work = state.lots.filter((l) => l.jobs > 0)[Math.floor(rand() * state.lots.filter((l) => l.jobs > 0).length)];
+    const work = workLots[Math.floor(rand() * workLots.length)];
     const age = 20 + Math.floor(rand() * 40);
     const home = rules.homelands[i % rules.homelands.length];
     const caution = {};
@@ -661,6 +720,9 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
       jobLabel: job.label,
       workplaceLot: work.id,
       homeLot: homes.id,
+      townId: firstTown.id,
+      onRoad: false,
+      caravanId: null,
       homeland: home.id,
       accentId: home.id,
       voice: { baseAccentId: home.id, drift: { accentId: null, amount: 0 } },
@@ -732,6 +794,7 @@ export function runTick(state) {
   }
   updateAccentContact(state);
   updateHelp(state);
+  updateCaravans(state);
   if (state.tick % MOOD_DECISION_TICKS === 0) decideMoodCare(state, tod);
   if (state.tick % DAY_TICKS === Math.floor((12 * DAY_TICKS) / 24)) runSocialRound(state);
 }
@@ -742,6 +805,7 @@ export function stepTown(state, ticks = 1) {
 }
 
 function updateCitizen(state, c, tod, dt, season) {
+  if (c.onRoad) { c.state = 'travelling'; return; }
   const night = tod < 6 || tod >= 22;
   const workLot = state.lots.find((l) => l.id === c.workplaceLot);
   const home = state.lots.find((l) => l.id === c.homeLot);
@@ -790,6 +854,7 @@ export function decideMoodCare(state, tod) {
   const therapy = state.lots.find((l) => l.type === 'therapist_house');
   const tavern = state.lots.find((l) => l.type === 'tavern');
   for (const c of state.citizens) {
+    if (c.onRoad) continue;
     if (c.mood < 40 && c.needs.fun < 45 && therapy && isLotOpen(therapy, tod) && state.tick >= c.therapyCooldownUntil) {
       c.mood = round1(clamp(c.mood + 12, 0, 100));
       c.needs.fun = round1(clamp(c.needs.fun + 20, 0, 100));

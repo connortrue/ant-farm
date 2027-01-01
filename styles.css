@@ -128,6 +128,40 @@ main { padding: 0 12px; display: grid; gap: 10px; }
 #ask-body { white-space: pre-line; margin-top: 4px; }
 .save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
 
+.town-stock-list { display: grid; gap: 5px; margin-bottom: 8px; }
+.town-stock-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+.town-stock-row strong { font-size: 13px; }
+.town-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.35); }
+.caravan-form { display: grid; gap: 6px; margin: 8px 0 10px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #101923; }
+.caravan-form[hidden] { display: none; }
+.caravan-form select, .supply-row input {
+  width: 100%; min-height: 34px; background: #0e1721; color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font: inherit; font-size: 12.5px;
+}
+.member-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.member-pick { display: flex; align-items: center; gap: 5px; font-size: 12.5px; min-width: 0; }
+.member-pick input { width: 16px; height: 16px; flex: none; }
+.member-pick.disabled { color: var(--muted); opacity: .7; }
+.supply-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.supply-row label { display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.caravan-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#caravan-feedback { min-height: 18px; }
+.caravan-list { display: grid; gap: 6px; }
+.caravan-row { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.caravan-row:last-child { border-bottom: 0; }
+.caravan-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.caravan-row.status-arrived .caravan-status { color: var(--ok); }
+.caravan-row.status-returned .caravan-status, .caravan-row.status-returning .caravan-status { color: var(--warn); }
+.caravan-row.status-travelling .caravan-status { color: #8fd3ff; }
+.caravan-route { font-size: 12px; color: var(--muted); }
+.caravan-event { font-size: 12px; color: var(--accent); }
+.travel-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 240px; overflow-y: auto; }
+.travel-log li { font-size: 12.5px; line-height: 1.35; padding: 5px 0 5px 8px; border-left: 2px solid var(--line); color: var(--muted); overflow-wrap: anywhere; }
+.travel-log li.on-road { border-left-color: #8fd3ff; }
+.travel-log li.arrived { border-left-color: var(--ok); }
+.travel-log li.turned { border-left-color: var(--warn); }
+.travel-log-empty { margin: 4px 0 0; }
+
 @media (min-width: 720px) {
   body { max-width: 720px; margin: 0 auto; }
   #view { height: 500px; }

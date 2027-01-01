@@ -4,6 +4,7 @@ import {
   createTown, stepTown, townSummary, clockOf, dayOf, hoursOf, seasonOf, moodBand,
   isLotOpen, voiceReadout, resetCaution, setTownCautionToZero,
   oddJobberSlots, sendHelpAsk, answerHelpAsk, helpReadout, helpAskBlockReason, helpHelpersFor,
+  sendCaravan, updateCaravans, travelLog, roadTravelTicks, roadBetweenTowns, stampTick,
   saveTown, loadTown, TICK_HZ, DAY_TICKS,
 } from './town.mjs';
 
@@ -44,6 +45,21 @@ const askClose = document.getElementById('ask-close');
 const saveTownBtn = document.getElementById('save-town');
 const loadTownBtn = document.getElementById('load-town');
 const saveNote = document.getElementById('save-note');
+const caravanTownsEl = document.getElementById('caravan-towns');
+const caravanToggle = document.getElementById('caravan-toggle');
+const caravanForm = document.getElementById('caravan-form');
+const caravanFrom = document.getElementById('caravan-from');
+const caravanDest = document.getElementById('caravan-dest');
+const caravanMembersEl = document.getElementById('caravan-members');
+const caravanFood = document.getElementById('caravan-food');
+const caravanWater = document.getElementById('caravan-water');
+const caravanGoods = document.getElementById('caravan-goods');
+const caravanRouteNote = document.getElementById('caravan-route-note');
+const caravanSend = document.getElementById('caravan-send');
+const caravanCancel = document.getElementById('caravan-cancel');
+const caravanFeedback = document.getElementById('caravan-feedback');
+const caravanListEl = document.getElementById('caravan-list');
+const travelLogEl = document.getElementById('travel-log');
 
 // Accent recipes, caution values, drift limits, help rules and wages live in
 // rules/accents.json.
@@ -71,6 +87,12 @@ let paused = false;
 let selectedId = null;
 let openAskId = null;
 let helpControlSig = '';
+let caravanFormOpen = false;
+let caravanTownSig = '';
+let caravanDestSig = '';
+let caravanMemberSig = '';
+let caravanMemberIds = new Set();
+let caravanLogSig = '';
 
 pauseBtn.addEventListener('click', () => {
   paused = !paused;
@@ -154,6 +176,13 @@ loadTownBtn.addEventListener('click', () => {
     selectedId = null;
     openAskId = null;
     helpControlSig = '';
+    caravanTownSig = '';
+    caravanDestSig = '';
+    caravanMemberSig = '';
+    caravanMemberIds = new Set();
+    caravanLogSig = '';
+    updateBounds();
+    resize();
     yipSig = '';
     cautionLogSig = '';
     logSig = '';
@@ -166,6 +195,7 @@ loadTownBtn.addEventListener('click', () => {
     renderVoices();
     renderBellBoard();
     renderHelp();
+    renderCaravans();
     saveNote.textContent = `Loaded Day ${dayOf(state)}.`;
   } catch (err) {
     saveNote.textContent = 'Load failed.';
@@ -191,10 +221,29 @@ function timeAtTick(tick) {
 }
 function moodColor(mood) { return MOOD_COLORS[moodBand(mood)] || '#4fb3a5'; }
 function citizenById(id) { return state.citizens.find((c) => c.id === id) || null; }
+function withAlpha(hex, alpha) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return `rgba(242, 193, 78, ${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
 
 // ---- world to canvas -------------------------------------------------------
-const X_MIN = -17, X_MAX = 21, Z_MIN = -18, Z_MAX = 22;
+let X_MIN = -17, X_MAX = 21, Z_MIN = -18, Z_MAX = 22;
 let view = { w: 360, h: 360, scale: 10, ox: 0, oy: 0 };
+function updateBounds() {
+  let minX = -17, maxX = 21, minZ = -18, maxZ = 22;
+  for (const t of state.towns || []) {
+    minX = Math.min(minX, t.x - 11); maxX = Math.max(maxX, t.x + 11);
+    minZ = Math.min(minZ, t.z - 11); maxZ = Math.max(maxZ, t.z + 11);
+  }
+  for (const l of state.lots || []) {
+    minX = Math.min(minX, l.x - 4); maxX = Math.max(maxX, l.x + 4);
+    minZ = Math.min(minZ, l.z - 4); maxZ = Math.max(maxZ, l.z + 4);
+  }
+  X_MIN = minX; X_MAX = maxX; Z_MIN = minZ; Z_MAX = maxZ;
+}
+updateBounds();
 function resize() {
   const rect = canvas.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -244,12 +293,50 @@ function draw(now) {
   ctx.fillStyle = state.season === 3 ? '#26362f' : state.season === 2 ? '#2c3a2a' : '#2a3d2c';
   ctx.fillRect(0, 0, w, h);
 
-  // paths between lots and the square
+  // town areas, each in its own colour from rules data
+  const towns = state.towns || [];
+  for (const town of towns) {
+    const cx = sx(town.x), cy = sy(town.z);
+    const r = Math.max(26, 11.5 * scale);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = withAlpha(town.color, 0.13);
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.6, scale * 0.22);
+    ctx.strokeStyle = withAlpha(town.color, 0.8);
+    ctx.stroke();
+  }
+
+  // roads between towns, drawn as visible lines
+  const roadRules = (rules.caravans && rules.caravans.roads) || [];
+  for (const road of roadRules) {
+    const a = towns.find((t) => t.id === road.from);
+    const b = towns.find((t) => t.id === road.to);
+    if (!a || !b) continue;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx(a.x), sy(a.z));
+    ctx.lineTo(sx(b.x), sy(b.z));
+    ctx.strokeStyle = 'rgba(20, 16, 10, .55)';
+    ctx.lineWidth = Math.max(6, scale * 1.15);
+    ctx.stroke();
+    ctx.strokeStyle = '#c9b78a';
+    ctx.lineWidth = Math.max(3.5, scale * 0.72);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 240, 210, .55)';
+    ctx.lineWidth = Math.max(1, scale * 0.16);
+    ctx.setLineDash([scale * 0.42, scale * 0.52]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // paths between lots and their own town centre
   ctx.strokeStyle = 'rgba(210, 200, 170, .09)';
   ctx.lineWidth = Math.max(3, scale * 0.9);
   ctx.lineCap = 'round';
-  const hub = { x: 0, z: 2 };
+  const hubFallback = towns[0] || { x: 0, z: 2 };
   for (const lot of state.lots) {
+    const hub = towns.find((t) => t.id === lot.townId) || hubFallback;
     ctx.beginPath();
     ctx.moveTo(sx(hub.x), sy(hub.z));
     ctx.lineTo(sx(lot.x), sy(lot.z));
@@ -271,6 +358,11 @@ function draw(now) {
     ctx.fill();
     ctx.fillStyle = open ? roof : shade(roof, -0.45);
     ctx.fillRect(x + bw * 0.12, y + bh * 0.12, bw * 0.76, bh * 0.26);
+    const lotTown = towns.find((t) => t.id === lot.townId);
+    if (lotTown) {
+      ctx.fillStyle = withAlpha(lotTown.color, 0.95);
+      ctx.fillRect(x + bw * 0.08, y + bh * 0.44, bw * 0.84, Math.max(1.5, bh * 0.08));
+    }
     // label (two lines for names with a space)
     const fs = Math.max(8.5, scale * 0.82);
     ctx.font = `600 ${fs}px system-ui, sans-serif`;
@@ -286,9 +378,61 @@ function draw(now) {
     }
   }
 
+  // town name labels in each town's colour
+  for (const town of towns) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.max(9, scale * 0.95)}px system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(2, scale * 0.34);
+    ctx.strokeStyle = 'rgba(10, 14, 18, .85)';
+    const lx = sx(town.x - 10.5), ly = sy(town.z - 9.5);
+    ctx.strokeText(town.name.toUpperCase(), lx, ly);
+    ctx.fillStyle = town.color;
+    ctx.fillText(town.name.toUpperCase(), lx, ly);
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // caravan route lines and moving markers
+  for (const car of (state.caravans && state.caravans.list) || []) {
+    if (car.status !== 'travelling' && car.status !== 'returning') continue;
+    const a = towns.find((t) => t.id === car.originTownId);
+    const b = towns.find((t) => t.id === car.destTownId);
+    if (!a || !b) continue;
+    ctx.beginPath();
+    ctx.moveTo(sx(a.x), sy(a.z));
+    ctx.lineTo(sx(b.x), sy(b.z));
+    ctx.strokeStyle = withAlpha(a.color, 0.95);
+    ctx.lineWidth = Math.max(2, scale * 0.28);
+    ctx.setLineDash([scale * 0.55, scale * 0.42]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const p = Math.max(0, Math.min(1, car.progress || 0));
+    const cx = sx(a.x + (b.x - a.x) * p);
+    const cy = sy(a.z + (b.z - a.z) * p);
+    const r = Math.max(5, scale * 0.9);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = a.color;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, scale * 0.2);
+    ctx.strokeStyle = '#f6f3e6';
+    ctx.stroke();
+    ctx.fillStyle = '#101820';
+    ctx.font = `800 ${Math.max(8, r * 1.05)}px system-ui, sans-serif`;
+    ctx.fillText(String(car.memberIds.length), cx, cy + 0.5);
+    const label = `Caravan ${String(car.id).replace('caravan_', '')}`;
+    ctx.font = `700 ${Math.max(8, scale * 0.78)}px system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(2, scale * 0.28);
+    ctx.strokeStyle = 'rgba(10, 14, 18, .85)';
+    ctx.strokeText(label, cx, cy - r - scale * 0.8);
+    ctx.fillStyle = '#f4f8f2';
+    ctx.fillText(label, cx, cy - r - scale * 0.8);
+  }
+
   // selected citizen's path
   const sel = selectedId ? citizenById(selectedId) : null;
-  if (sel) {
+  if (sel && !sel.onRoad) {
     const target = state.lots.find((l) => l.id === sel.targetLot);
     if (target) {
       ctx.strokeStyle = 'rgba(242, 193, 78, .55)';
@@ -302,8 +446,9 @@ function draw(now) {
     }
   }
 
-  // citizens
+  // citizens (members on a road are drawn as the caravan marker instead)
   for (const c of state.citizens) {
+    if (c.onRoad) continue;
     const cx = sx(c.x), cy = sy(c.z);
     const r = Math.max(4.5, scale * 0.85);
     if (c.id === selectedId) {
@@ -392,9 +537,11 @@ let lastUi = 0;
 function renderStatus() {
   const s = townSummary(state);
   const band = moodBand(s.avgMood);
+  const onRoad = (state.caravans && state.caravans.list ? state.caravans.list.filter((c) => c.status === 'travelling' || c.status === 'returning').length : 0);
   statusEl.innerHTML =
     `<b>Day ${s.day}</b> · ${s.clock} · ${s.season} · ${s.weather} — ` +
-    `mood ${s.avgMood} (${band}) · ${s.working} working · ${s.resting} resting`;
+    `mood ${s.avgMood} (${band}) · ${s.working} working · ${s.resting} resting` +
+    (onRoad ? ` · ${onRoad} caravan${onRoad === 1 ? '' : 's'} on the road` : '');
 }
 function renderChips() {
   chipsEl.textContent = '';
@@ -415,8 +562,11 @@ function renderDetail() {
   if (!c) { detailEl.hidden = true; return; }
   detailEl.hidden = false;
   const lot = state.lots.find((l) => l.id === c.workplaceLot);
+  const homeTown = (state.towns || []).find((t) => t.id === c.townId);
   dName.textContent = `${c.name}, age ${c.age}`;
-  dLine.textContent = `${c.jobLabel || c.jobId} at ${lot ? lot.name : '?'} · ${c.state} · ${c.coins} coins`;
+  dLine.textContent = c.onRoad
+    ? `${c.jobLabel || c.jobId} · travelling on a caravan · from ${homeTown ? homeTown.name : '?'} · ${c.coins} coins`
+    : `${c.jobLabel || c.jobId} at ${lot ? lot.name : '?'} · ${c.state} · ${c.townId && homeTown ? homeTown.name + ' · ' : ''}${c.coins} coins`;
   dMood.textContent = `Mood ${c.mood} (${c.moodBand})${c.moodReasons.length ? ' · ' + c.moodReasons.join(', ') : ''}`;
   dNeeds.textContent = '';
   const rows = [['Hunger', c.needs.hunger, 'hunger'], ['Rest', c.needs.rest, 'rest'], ['Social', c.needs.social, 'social'], ['Fun', c.needs.fun, 'fun']];
@@ -723,6 +873,248 @@ function renderHelp() {
   renderAskDetail();
 }
 
+// ---- caravans --------------------------------------------------------------
+function townName(id) {
+  const t = (state.towns || []).find((x) => x.id === id);
+  return t ? t.name : id;
+}
+
+function hasOpenHelpAsk(c) {
+  if (c.help && (c.help.pendingAskId || c.help.activeAskId)) return true;
+  return state.help.asks.some((a) => (a.status === 'pending' || a.status === 'accepted') && (a.askerId === c.id || a.helperId === c.id));
+}
+
+function caravanStatusLabel(status) {
+  if (status === 'travelling') return 'on the road';
+  if (status === 'returning') return 'turning back';
+  if (status === 'arrived') return 'arrived';
+  if (status === 'returned') return 'returned home';
+  return status;
+}
+
+function renderCaravanForm() {
+  const towns = state.towns || [];
+  if (!towns.length) return;
+  const townSig = towns.map((t) => `${t.id}:${t.name}:${t.color}`).join(',');
+  if (townSig !== caravanTownSig) {
+    caravanTownSig = townSig;
+    const prevFrom = caravanFrom.value;
+    caravanFrom.textContent = '';
+    for (const t of towns) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.name;
+      caravanFrom.append(opt);
+    }
+    if ([...caravanFrom.options].some((o) => o.value === prevFrom)) caravanFrom.value = prevFrom;
+    else caravanFrom.value = towns[0].id;
+    caravanDestSig = '';
+  }
+  const fromId = caravanFrom.value || towns[0].id;
+  const destSig = `${fromId}|${townSig}`;
+  const destOptions = towns.filter((t) => t.id !== fromId && roadBetweenTowns(rules, fromId, t.id));
+  if (destSig !== caravanDestSig) {
+    caravanDestSig = destSig;
+    const prevDest = caravanDest.value;
+    caravanDest.textContent = '';
+    for (const t of destOptions) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.name;
+      caravanDest.append(opt);
+    }
+    if ([...caravanDest.options].some((o) => o.value === prevDest)) caravanDest.value = prevDest;
+    else if (destOptions.length) caravanDest.value = destOptions[0].id;
+  }
+  const destId = caravanDest.value;
+  const members = state.citizens.filter((c) => c.townId === fromId);
+  const memberSig = `${fromId}|${members.map((c) => `${c.id}:${c.onRoad ? 1 : 0}:${hasOpenHelpAsk(c) ? 1 : 0}`).join(',')}`;
+  if (memberSig !== caravanMemberSig) {
+    caravanMemberSig = memberSig;
+    clearInvalidCaravanMembers();
+    caravanMembersEl.textContent = '';
+    if (!members.length) {
+      const p = document.createElement('p');
+      p.className = 'muted voice-empty';
+      p.textContent = `No citizens in ${townName(fromId)}.`;
+      caravanMembersEl.append(p);
+    }
+    for (const c of members) {
+      const open = hasOpenHelpAsk(c);
+      const blocked = c.onRoad || open;
+      const label = document.createElement('label');
+      label.className = `member-pick${blocked ? ' disabled' : ''}`;
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = c.id;
+      box.disabled = blocked;
+      box.checked = !blocked && caravanMemberIds.has(c.id);
+      box.addEventListener('change', () => {
+        if (box.checked) caravanMemberIds.add(c.id);
+        else caravanMemberIds.delete(c.id);
+      });
+      const span = document.createElement('span');
+      span.textContent = `${c.name}${c.onRoad ? ' (on road)' : open ? ' (open help ask)' : ''}`;
+      label.append(box, span);
+      caravanMembersEl.append(label);
+    }
+  }
+  const road = destId ? roadBetweenTowns(rules, fromId, destId) : null;
+  if (!road) {
+    caravanRouteNote.textContent = destOptions.length ? 'Pick a destination with a road.' : `No road from ${townName(fromId)}.`;
+  } else {
+    const ticks = roadTravelTicks(road, rules);
+    caravanRouteNote.textContent = `Road length ${road.length} units · travel time ${(ticks / 600).toFixed(2)} h · expected arrival ${stampTick(state.tick + ticks)}`;
+  }
+}
+
+function clearInvalidCaravanMembers() {
+  for (const id of [...caravanMemberIds]) {
+    const c = citizenById(id);
+    if (!c || c.townId !== caravanFrom.value || c.onRoad || hasOpenHelpAsk(c)) caravanMemberIds.delete(id);
+  }
+}
+
+function renderCaravans() {
+  const towns = state.towns || [];
+  caravanTownsEl.textContent = '';
+  const townHead = document.createElement('div');
+  townHead.className = 'help-subhead';
+  townHead.textContent = 'Town stock';
+  caravanTownsEl.append(townHead);
+  for (const town of towns) {
+    const row = document.createElement('div');
+    row.className = 'town-stock-row';
+    const dot = document.createElement('span');
+    dot.className = 'town-dot';
+    dot.style.background = town.color;
+    const name = document.createElement('strong');
+    name.textContent = town.name;
+    const stock = document.createElement('span');
+    stock.className = 'muted';
+    stock.textContent = `food ${town.stock.food} · water ${town.stock.water} · goods ${town.stock.goods}`;
+    row.append(dot, name, stock);
+    caravanTownsEl.append(row);
+  }
+  if (caravanFormOpen) renderCaravanForm();
+
+  const lines = travelLog(state);
+  caravanListEl.textContent = '';
+  const carHead = document.createElement('div');
+  carHead.className = 'help-subhead';
+  carHead.textContent = `Caravans (${lines.length})`;
+  caravanListEl.append(carHead);
+  if (!lines.length) {
+    const p = document.createElement('p');
+    p.className = 'muted voice-empty';
+    p.textContent = 'No caravans sent yet. Use Send caravan to pick members, supplies and a destination.';
+    caravanListEl.append(p);
+  } else {
+    const list = document.createElement('div');
+    list.className = 'caravan-list';
+    for (const line of lines.slice().reverse()) {
+      const row = document.createElement('div');
+      row.className = `caravan-row status-${line.status}`;
+      const head = document.createElement('div');
+      head.className = 'caravan-head';
+      const title = document.createElement('strong');
+      title.textContent = `${line.label} · ${caravanStatusLabel(line.status)}`;
+      const route = document.createElement('span');
+      route.className = 'caravan-route';
+      route.textContent = `${line.origin} → ${line.destination}`;
+      head.append(title, route);
+      const membersEl = document.createElement('div');
+      membersEl.className = 'muted';
+      membersEl.textContent = `Members: ${line.members}`;
+      const cargoEl = document.createElement('div');
+      cargoEl.className = 'muted';
+      cargoEl.textContent = `Carries: food ${line.supplies.food}, water ${line.supplies.water}, goods ${line.supplies.goods}`;
+      const timesEl = document.createElement('div');
+      timesEl.className = 'muted';
+      timesEl.textContent = `Left ${line.departText} · Expected ${line.expectedText} · Real ${line.realText}`;
+      const eventEl = document.createElement('div');
+      eventEl.className = 'caravan-event';
+      eventEl.textContent = line.lastEvent || 'on the way';
+      row.append(head, membersEl, cargoEl, timesEl, eventEl);
+      list.append(row);
+    }
+    caravanListEl.append(list);
+  }
+
+  const logSigNow = lines.map((l) => `${l.id}|${l.status}|${l.realText}|${l.supplies.food}|${l.supplies.water}|${l.supplies.goods}|${l.eventText}`).join('~');
+  if (logSigNow !== caravanLogSig) {
+    caravanLogSig = logSigNow;
+    travelLogEl.textContent = '';
+    if (!lines.length) {
+      const li = document.createElement('li');
+      li.className = 'muted travel-log-empty';
+      li.textContent = 'No caravan journeys yet.';
+      travelLogEl.append(li);
+    } else {
+      for (const line of lines) {
+        const li = document.createElement('li');
+        li.className = line.status === 'travelling' ? 'on-road' : line.status === 'arrived' ? 'arrived' : line.status === 'returned' || line.status === 'returning' ? 'turned' : '';
+        li.textContent = line.line;
+        travelLogEl.append(li);
+      }
+    }
+  }
+}
+
+function closeCaravanForm() {
+  caravanFormOpen = false;
+  caravanForm.hidden = true;
+  caravanToggle.setAttribute('aria-expanded', 'false');
+  caravanToggle.textContent = 'Send caravan';
+}
+caravanToggle.addEventListener('click', () => {
+  if (caravanFormOpen) { closeCaravanForm(); return; }
+  caravanFormOpen = true;
+  caravanForm.hidden = false;
+  caravanToggle.setAttribute('aria-expanded', 'true');
+  caravanToggle.textContent = 'Close send form';
+  caravanTownSig = '';
+  caravanDestSig = '';
+  caravanMemberSig = '';
+  renderCaravans();
+});
+caravanCancel.addEventListener('click', closeCaravanForm);
+caravanFrom.addEventListener('change', () => {
+  caravanMemberIds = new Set();
+  caravanMemberSig = '';
+  caravanDestSig = '';
+  renderCaravans();
+});
+caravanDest.addEventListener('change', () => { renderCaravans(); });
+caravanForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const fromId = caravanFrom.value;
+  const memberIds = [...caravanMemberIds].filter((id) => {
+    const c = citizenById(id);
+    return c && c.townId === fromId && !c.onRoad;
+  });
+  const res = sendCaravan(state, {
+    originTownId: fromId,
+    destTownId: caravanDest.value,
+    memberIds,
+    food: Number(caravanFood.value),
+    water: Number(caravanWater.value),
+    goods: Number(caravanGoods.value),
+  });
+  if (!res.ok) {
+    caravanFeedback.textContent = res.reason;
+  } else {
+    const label = `Caravan ${String(res.caravan.id).replace('caravan_', '')}`;
+    caravanFeedback.textContent = `${label} left ${townName(res.caravan.originTownId)} for ${townName(res.caravan.destTownId)}. Expected arrival ${stampTick(res.caravan.expectedArrivalTick)}.`;
+    caravanMemberIds = new Set();
+    caravanMemberSig = '';
+  }
+  renderCaravans();
+  renderLog();
+  renderDetail();
+  renderStatus();
+});
+
 let logSig = '';
 function renderLog() {
   const events = state.events;
@@ -780,6 +1172,7 @@ function frame(now) {
     renderVoices();
     renderBellBoard();
     renderHelp();
+    renderCaravans();
     // keep chip labels fresh without rebuilding each frame
     if (chipsEl.children.length !== state.citizens.length) renderChips();
     else {
@@ -806,6 +1199,7 @@ buildVoiceResets();
 renderVoices();
 renderBellBoard();
 renderHelp();
+renderCaravans();
 requestAnimationFrame(frame);
 
 // expose a tiny hook so the page can be checked by a test harness
@@ -813,5 +1207,6 @@ window.__belfry = {
   get state() { return state; }, rules, get speed() { return speed; }, get paused() { return paused; },
   dayOf, clockOf, seasonOf, voiceReadout, resetCaution, setTownCautionToZero, playYip,
   oddJobberSlots, sendHelpAsk, answerHelpAsk, helpReadout, helpAskBlockReason, helpHelpersFor,
+  sendCaravan, updateCaravans, travelLog, roadTravelTicks, roadBetweenTowns, stampTick,
   saveTown, loadTown,
 };

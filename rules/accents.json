@@ -95,5 +95,21 @@
       { "id": "odd_bridge", "task": "Mend the footbridge", "tier": "steady" },
       { "id": "odd_wood", "task": "Haul winter wood", "tier": "heavy" }
     ]
+  },
+  "caravans": {
+    "towns": [
+      { "id": "belfry", "name": "Belfry", "color": "#f2c14e", "x": 0, "z": 2, "stock": { "food": 80, "water": 80, "goods": 10 } },
+      { "id": "eastmere", "name": "Eastmere", "color": "#6aa7ee", "x": 34, "z": -4, "stock": { "food": 60, "water": 60, "goods": 8 } }
+    ],
+    "roads": [
+      { "id": "belfry_eastmere", "from": "belfry", "to": "eastmere", "length": 24 }
+    ],
+    "roadTravelHoursPerUnit": 0.15,
+    "walkSpeed": 4.2,
+    "foodPerMemberPerHour": 0.5,
+    "waterPerMemberPerHour": 0.75,
+    "shortageNeedStart": 100,
+    "shortageNeedDrainPerHour": 30,
+    "shortageMoodDropPerHour": 3
   }
 }

@@ -1,0 +1,45 @@
+✔ rules: recipes live in rules data, one per homeland, with invented names only (1.985785ms)
+✔ accent: the same homeland gives the same recipe and the same yips (4.508832ms)
+✔ accent: two homelands give clearly different recipes (0.317023ms)
+✔ voice: every citizen has 3 to 5 generated yip samples and a homeland accent (1.864925ms)
+✔ caution: starts near 5 for the own accent and near 35 for outside accents (0.517925ms)
+✔ contact: citizens at the same lot build contact hours with each other accent (10.90891ms)
+✔ caution: falls with contact hours and records the day and reason (1.176933ms)
+✔ caution: rises slightly only after a long time with no contact (1.638217ms)
+✔ choices: high caution lowers the chance of being picked for a job, a trade and help (3.104605ms)
+✔ log: high caution keeps to own tasks in plain words; low caution picks a partner (1.125781ms)
+✔ drift: contact over days changes the accent in a small measurable way, never replaces it (1.725477ms)
+✔ reset: one citizen reset puts all their caution at zero and marks the day (0.963764ms)
+✔ reset: the town toggle sets all caution to zero and keeps it there while on (1.154184ms)
+✔ basic needs: caution never takes away food, rest or housing from any citizen (98.372807ms)
+✔ readout: voice readout shows the accent, caution number and last change with its day (0.547676ms)
+✔ town loop: days, dawn, weather, needs, mood and determinism still work (70.4255ms)
+✔ rules: town placement, colour and road length drive the map and travel time (3.475316ms)
+✔ send: supplies are drawn from town stock at once and the party does not arrive at once (2.428528ms)
+✔ send: bad requests do not draw stock or put anyone on the road (0.753079ms)
+✔ travel: road length sets expected arrival; arrival moves members and goods and writes both times (15.001692ms)
+✔ drain: food and water drain per hour per member on the road (5.165502ms)
+✔ shortage: empty supplies make the party hungry and thirsty, drop mood, and an empty need turns them back (20.761397ms)
+✔ road: members cannot ask for help, be asked, or take a bell-board task (1.78604ms)
+✔ log: one line per caravan shows members, cargo, origin, destination and times (8.370862ms)
+✔ bell board: odd jobber slots are unassigned and each has a tier and a flat wage (6.004307ms)
+✔ own tasks: working at the lot finishes today's own tasks and the new day resets them (10.390674ms)
+✔ asks: only a citizen with own tasks done may ask or accept (2.838057ms)
+✔ asks: no asks on a road or asleep, and a pending ask drops if night comes (1.518405ms)
+✔ asks: one help task a day per helper (0.986789ms)
+✔ own need: the helper drops an accepted ask at once with a stated reason and tells the asker (1.364863ms)
+✔ free window: a task that does not fit before the next need is due is refused with a reason (0.778137ms)
+✔ free hours: only leisure capacity is used, sleep and idle time do not take free hours (6.136728ms)
+✔ gain: a finished help adds a small capped social and mood gain to helper and asker (1.121605ms)
+✔ caution: high caution lowers the yes chance and can turn a yes into a no (0.828081ms)
+✔ refused ask: the asker does the task alone and stays in a sane state (0.615511ms)
+✔ readout: help readout shows the day's asks, yes/no reasons and each helper's free hours (0.806703ms)
+✔ save/load: help asks, odd jobber slots and free hours survive a save and load (4.241433ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 268.181118

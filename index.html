@@ -94,6 +94,43 @@
     </div>
   </section>
 
+  <section class="card" id="caravans">
+    <h2>Caravans</h2>
+    <div id="caravan-towns" class="town-stock-list"></div>
+    <button id="caravan-toggle" type="button" class="pill small" aria-expanded="false" aria-controls="caravan-form">Send caravan</button>
+    <form id="caravan-form" class="caravan-form" hidden>
+      <div class="field-row">
+        <label class="field-label" for="caravan-from">From</label>
+        <select id="caravan-from"></select>
+      </div>
+      <div class="field-row">
+        <label class="field-label" for="caravan-dest">To</label>
+        <select id="caravan-dest"></select>
+      </div>
+      <div class="field-row">
+        <span class="field-label">Members</span>
+        <div id="caravan-members" class="member-picks"></div>
+      </div>
+      <div class="supply-row">
+        <label for="caravan-food">Food <input id="caravan-food" type="number" min="0" step="1" value="4" inputmode="decimal"></label>
+        <label for="caravan-water">Water <input id="caravan-water" type="number" min="0" step="1" value="6" inputmode="decimal"></label>
+        <label for="caravan-goods">Goods <input id="caravan-goods" type="number" min="0" step="1" value="2" inputmode="decimal"></label>
+      </div>
+      <div id="caravan-route-note" class="muted"></div>
+      <div class="caravan-actions">
+        <button id="caravan-send" type="submit" class="pill small">Send caravan</button>
+        <button id="caravan-cancel" type="button" class="pill small">Cancel</button>
+      </div>
+      <div id="caravan-feedback" class="muted" aria-live="polite"></div>
+    </form>
+    <div id="caravan-list"></div>
+  </section>
+
+  <section class="card" id="travel-log-card">
+    <h2>Travel log</h2>
+    <ol id="travel-log" class="travel-log"></ol>
+  </section>
+
   <section class="card">
     <h2>Log book</h2>
     <ol id="log" class="log" aria-live="polite"></ol>

@@ -94,6 +94,7 @@ function isAtLot(state, c, lot) {
 }
 
 export function isOnRoad(state, c) {
+  if (c.onRoad) return true;
   const lot = state.lots.find((l) => l.id === c.targetLot);
   if (!lot) return false;
   return Math.hypot(c.x - lot.x, c.z - lot.z) > ARRIVE_DIST;
@@ -421,7 +422,7 @@ function updateOwnTasks(state, tod) {
   const day = dayOf(state);
   for (const c of state.citizens) {
     if (!c.ownTask || c.ownTask.day !== day) c.ownTask = makeOwnTask(state, c, day);
-    if (c.ownTask.done || isAsleep(state, c)) continue;
+    if (c.onRoad || c.ownTask.done || isAsleep(state, c)) continue;
     const workLot = state.lots.find((l) => l.id === c.workplaceLot);
     if (!workLot || !isAtLot(state, c, workLot)) continue;
     if (c.state !== 'working') continue;
@@ -542,5 +543,18 @@ export function loadTown(text, rules = null) {
     if (!c.help) c.help = makeCitizenHelp(state.rules);
   }
   if (typeof state.zeroCaution !== 'boolean') state.zeroCaution = false;
+  if (!Array.isArray(state.towns) && state.rules.caravans && Array.isArray(state.rules.caravans.towns)) {
+    state.towns = state.rules.caravans.towns.map((t) => ({ ...t, stock: { food: 0, water: 0, goods: 0, ...(t.stock || {}) } }));
+  }
+  if (!state.caravans) state.caravans = { nextId: 1, list: [] };
+  if (Array.isArray(state.towns) && state.towns.length) {
+    const firstTownId = state.towns[0].id;
+    for (const l of state.lots) if (!l.townId) l.townId = firstTownId;
+    for (const c of state.citizens) {
+      if (!c.townId) c.townId = firstTownId;
+      if (typeof c.onRoad !== 'boolean') c.onRoad = false;
+      if (!('caravanId' in c)) c.caravanId = null;
+    }
+  }
   return state;
 }
