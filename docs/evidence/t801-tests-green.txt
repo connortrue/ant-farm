@@ -1,27 +1,28 @@
-T-801 green run 2027-01-01T19:52:10Z
+T-801 green run 2027-01-01T23:40:23Z
 command: node --test tests/accents.test.mjs
-✔ rules: recipes live in rules data, one per homeland, with invented names only (1.257786ms)
-✔ accent: the same homeland gives the same recipe and the same yips (3.090962ms)
-✔ accent: two homelands give clearly different recipes (0.309488ms)
-✔ voice: every citizen has 3 to 5 generated yip samples and a homeland accent (0.654819ms)
-✔ caution: starts near 5 for the own accent and near 35 for outside accents (0.354025ms)
-✔ contact: citizens at the same lot build contact hours with each other accent (3.553311ms)
-✔ caution: falls with contact hours and records the day and reason (1.12304ms)
-✔ caution: rises slightly only after a long time with no contact (0.595725ms)
-✔ choices: high caution lowers the chance of being picked for a job, a trade and help (1.506599ms)
-✔ log: high caution keeps to own tasks in plain words; low caution picks a partner (4.017456ms)
-✔ drift: contact over days changes the accent in a small measurable way, never replaces it (0.774069ms)
-✔ reset: one citizen reset puts all their caution at zero and marks the day (0.435278ms)
-✔ reset: the town toggle sets all caution to zero and keeps it there while on (0.566984ms)
-✔ basic needs: caution never takes away food, rest or housing from any citizen (51.471007ms)
-✔ readout: voice readout shows the accent, caution number and last change with its day (0.331937ms)
-✔ town loop: days, dawn, weather, needs, mood and determinism still work (64.97475ms)
-ℹ tests 16
+✔ rules: recipes live in rules data, one per homeland, with invented names only (3.212512ms)
+✔ accent: the same homeland gives the same recipe and the same yips (6.198812ms)
+✔ accent: two homelands give clearly different recipes (1.024841ms)
+✔ voice: every citizen has 3 to 5 generated yip samples and a homeland accent (3.439641ms)
+✔ caution: starts near 5 for the own accent and near 35 for outside accents (2.833851ms)
+✔ contact: citizens at the same lot build contact hours with each other accent (22.328139ms)
+✔ caution: falls with contact hours and records the day and reason (6.249772ms)
+✔ caution: rises slightly only after a long time with no contact (2.874381ms)
+✔ choices: high caution lowers the chance of being picked for a job, a trade and help (7.528973ms)
+✔ log: high caution keeps to own tasks in plain words; low caution picks a partner (1.467471ms)
+✔ drift: contact over days changes the accent in a small measurable way, never replaces it (1.289981ms)
+✔ reset: one citizen reset puts all their caution at zero and marks the day (0.8962ms)
+✔ reset: the town toggle sets all caution to zero and keeps it there while on (3.330511ms)
+✔ basic needs: caution never takes away food, rest or housing from any citizen (344.84226ms)
+✔ readout: voice readout shows the accent, caution number and last change with its day (0.4756ms)
+✔ readout: when all homelands tie at zero, the readout names the citizen own homeland (1.030811ms)
+✔ town loop: days, dawn, weather, needs, mood and determinism still work (154.524672ms)
+ℹ tests 17
 ℹ suites 0
-ℹ pass 16
+ℹ pass 17
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 187.927719
+ℹ duration_ms 748.042574
 exit code: 0
