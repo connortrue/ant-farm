@@ -58,6 +58,42 @@
     <button id="zero-caution" type="button" class="pill zero-caution" aria-pressed="false">Set town caution to zero</button>
   </section>
 
+  <section class="card" id="bellboard">
+    <h2>Bell board</h2>
+    <div id="bell-odd" class="bell-list"></div>
+  </section>
+
+  <section class="card" id="help">
+    <h2>Help</h2>
+    <div class="ask-controls">
+      <div id="help-eligibility" class="muted"></div>
+      <div class="field-row">
+        <label class="field-label" for="help-task">Task</label>
+        <select id="help-task"></select>
+      </div>
+      <div class="field-row">
+        <label class="field-label" for="help-helper">Ask</label>
+        <select id="help-helper"></select>
+      </div>
+      <button id="help-send" type="button" class="pill small">Send help ask</button>
+      <div id="help-feedback" class="muted" aria-live="polite"></div>
+    </div>
+    <div id="help-asks"></div>
+    <div id="help-helpers"></div>
+    <div id="ask-detail" class="ask-detail" hidden>
+      <div class="detail-head">
+        <strong id="ask-title"></strong>
+        <button id="ask-close" type="button" class="pill small">Close</button>
+      </div>
+      <div id="ask-body" class="muted"></div>
+    </div>
+    <div class="save-row">
+      <button id="save-town" type="button" class="pill small">Save</button>
+      <button id="load-town" type="button" class="pill small">Load</button>
+      <span id="save-note" class="muted" aria-live="polite"></span>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Log book</h2>
     <ol id="log" class="log" aria-live="polite"></ol>

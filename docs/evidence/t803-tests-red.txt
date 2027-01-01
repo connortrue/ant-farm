@@ -1,0 +1,28 @@
+T-803 red run 2027-01-01T20:11:18Z
+command: node --test tests/help.test.mjs
+file:///workspace/chats/638657e08997962a0d6f5676/ant-farm-t801/tests/help.test.mjs:9
+  oddJobberSlots, sendHelpAsk, answerHelpAsk, helpYesChance, helpReadout,
+                               ^^^^^^^^^^^^^
+SyntaxError: The requested module '../town.mjs' does not provide an export named 'answerHelpAsk'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:455:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:553:5)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.1
+✖ tests/help.test.mjs (52.81667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 61.882174
+
+✖ failing tests:
+
+test at tests/help.test.mjs:1:1
+✖ tests/help.test.mjs (52.81667ms)
+  'test failed'
+exit code: 1

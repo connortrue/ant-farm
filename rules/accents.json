@@ -67,5 +67,33 @@
     "gainPerContactHour": 0.03,
     "decayPerDay": 0.02,
     "minAmount": 0.02
+  },
+  "help": {
+    "baseYesRate": 0.7,
+    "moodWeight": 0.2,
+    "needsWeight": 0.2,
+    "cautionPenalty": 0.45,
+    "answerDelayTicks": 150,
+    "ownTaskHours": 0.5,
+    "ownTaskTier": "steady",
+    "freeHoursPerDay": 2,
+    "helpsPerDay": 1,
+    "hungerHigh": 80,
+    "restLow": 10,
+    "moodLow": 25,
+    "socialGain": 2,
+    "moodGain": 3,
+    "socialCap": 100,
+    "moodCap": 100,
+    "tiers": {
+      "light": { "label": "Light", "wage": 2, "hours": 0.25 },
+      "steady": { "label": "Steady", "wage": 4, "hours": 0.5 },
+      "heavy": { "label": "Heavy", "wage": 6, "hours": 0.75 }
+    },
+    "oddJobberSlots": [
+      { "id": "odd_market", "task": "Clear the market stalls", "tier": "light" },
+      { "id": "odd_bridge", "task": "Mend the footbridge", "tier": "steady" },
+      { "id": "odd_wood", "task": "Haul winter wood", "tier": "heavy" }
+    ]
   }
 }

@@ -4,6 +4,16 @@
 // Day cycle: 14400 ticks per day at 10 Hz (24 minutes). Dawn tick 3600 = 06:00,
 // when chooseJobs() gives every citizen a job slot scored by fit, needs and mood.
 
+// T-803 help logic lives in help.mjs; these hooks wire it into the day loop.
+import {
+  makeOddJobs, makeCitizenHelp, makeOwnTask, resetHelpDay, updateHelp,
+} from './help.mjs';
+export {
+  SAVE_VERSION, saveTown, loadTown,
+  oddJobberSlots, isAsleep, isOnRoad, isOwnTasksDone, hoursUntilNeedDue,
+  helpYesChance, helpAskBlockReason, helpHelpersFor, sendHelpAsk, answerHelpAsk, helpReadout,
+} from './help.mjs';
+
 export const TICK_HZ = 10;
 export const DAY_TICKS = 14400;
 export const DAWN_TICK = 3600;
@@ -142,6 +152,7 @@ export function seasonOf(state) { return seasonRow(state.season); }
 // people, culture or language is named anywhere.
 
 const CONTACT_RADIUS = 5;
+const ARRIVE_DIST = 0.25;
 const ACCENT_HOURS_PER_TICK = 24 / DAY_TICKS;
 
 export function homelandRow(rules, accentId) {
@@ -571,6 +582,7 @@ export function chooseJobs(state) {
     c.jobId = best.jobId;
     c.jobLabel = JOB_BY_ID[best.jobId].label;
     c.workplaceLot = best.lot.id;
+    if (c.ownTask) c.ownTask.label = `${c.jobLabel} at ${best.lot.name}`;
     c.skills[best.jobId] = round1(Math.min(1, (c.skills[best.jobId] || 0) + 0.05));
     if (changed) {
       state.events.push({ tick: state.tick, type: 'job', text: `${c.name} takes ${c.jobLabel} at ${best.lot.name}` });
@@ -584,6 +596,9 @@ export function chooseJobs(state) {
 export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules } = {}) {
   if (!rules || !Array.isArray(rules.homelands) || !rules.homelands.length) {
     throw new Error('createTown needs rules data with homelands (rules/accents.json)');
+  }
+  if (!rules.help || !rules.help.tiers) {
+    throw new Error('rules.help is missing (rules/accents.json)');
   }
   const rand = mulberry32(seed);
   const state = {
@@ -599,6 +614,8 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
     nextId: 1,
     rules,
     zeroCaution: false,
+    help: { nextAskId: 1, asks: [] },
+    oddJobs: makeOddJobs(rules),
   };
   const homes = state.lots.find((l) => l.type === 'house');
   for (let i = 0; i < citizens; i++) {
@@ -677,6 +694,8 @@ export function createTown({ seed = 7, citizens = 6, startTick = 6 * 600, rules 
     c.needs.fun = round1(clamp(10 + c.needs.social * 0.5, 0, 100));
     c.moodBand = moodBand(c.mood);
     c.moodReasons = [];
+    c.ownTask = makeOwnTask(state, c, dayOf(state));
+    c.help = makeCitizenHelp(rules);
     state.citizens.push(c);
   }
   state.weather = weatherFor(0, rand());
@@ -695,6 +714,7 @@ export function runTick(state) {
   if (state.tick % DAY_TICKS === 0) {
     state.events.push({ tick: state.tick, type: 'day', text: `Day ${day} begins` });
     settleAccentDay(state);
+    resetHelpDay(state);
   }
   if (state.tick >= state.weatherUntil) {
     const rand = mulberry32(state.seed + state.tick);
@@ -711,6 +731,7 @@ export function runTick(state) {
     updateCitizen(state, c, tod, dt, season);
   }
   updateAccentContact(state);
+  updateHelp(state);
   if (state.tick % MOOD_DECISION_TICKS === 0) decideMoodCare(state, tod);
   if (state.tick % DAY_TICKS === Math.floor((12 * DAY_TICKS) / 24)) runSocialRound(state);
 }

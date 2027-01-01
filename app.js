@@ -2,7 +2,9 @@
 // The town simulation comes from town.mjs (citizens, jobs, needs, mood, day cycle).
 import {
   createTown, stepTown, townSummary, clockOf, dayOf, hoursOf, seasonOf, moodBand,
-  isLotOpen, voiceReadout, resetCaution, setTownCautionToZero, TICK_HZ, DAY_TICKS,
+  isLotOpen, voiceReadout, resetCaution, setTownCautionToZero,
+  oddJobberSlots, sendHelpAsk, answerHelpAsk, helpReadout, helpAskBlockReason, helpHelpersFor,
+  saveTown, loadTown, TICK_HZ, DAY_TICKS,
 } from './town.mjs';
 
 const canvas = document.getElementById('view');
@@ -27,8 +29,24 @@ const voicesAccents = document.getElementById('voice-accents');
 const voicesTable = document.getElementById('voice-table');
 const voicesReset = document.getElementById('voice-resets');
 const zeroBtn = document.getElementById('zero-caution');
+const bellOdd = document.getElementById('bell-odd');
+const helpEligibility = document.getElementById('help-eligibility');
+const helpTask = document.getElementById('help-task');
+const helpHelper = document.getElementById('help-helper');
+const helpSend = document.getElementById('help-send');
+const helpFeedback = document.getElementById('help-feedback');
+const helpAsksEl = document.getElementById('help-asks');
+const helpHelpersEl = document.getElementById('help-helpers');
+const askDetail = document.getElementById('ask-detail');
+const askTitle = document.getElementById('ask-title');
+const askBody = document.getElementById('ask-body');
+const askClose = document.getElementById('ask-close');
+const saveTownBtn = document.getElementById('save-town');
+const loadTownBtn = document.getElementById('load-town');
+const saveNote = document.getElementById('save-note');
 
-// Accent recipes, caution values and drift limits live in rules/accents.json.
+// Accent recipes, caution values, drift limits, help rules and wages live in
+// rules/accents.json.
 let rules;
 try {
   const res = await fetch('./rules/accents.json', { cache: 'no-store' });
@@ -38,12 +56,21 @@ try {
   statusEl.textContent = 'Could not load rules/accents.json';
   throw err;
 }
-const state = createTown({ seed: 7, citizens: 6, rules });
+const SAVE_KEY = 'belfry-town-save-v1';
+let state = createTown({ seed: 7, citizens: 6, rules });
+try {
+  const saved = localStorage.getItem(SAVE_KEY);
+  if (saved) state = loadTown(saved, rules);
+} catch (err) {
+  console.warn('Could not load the saved town; starting a new one.', err);
+}
 
 // ---- speed and pause -------------------------------------------------------
 let speed = 1;
 let paused = false;
 let selectedId = null;
+let openAskId = null;
+let helpControlSig = '';
 
 pauseBtn.addEventListener('click', () => {
   paused = !paused;
@@ -92,6 +119,57 @@ dYips.addEventListener('click', (ev) => {
   const r = voiceReadout(state, c);
   const sample = r.yips.find((y) => String(y.index) === btn.dataset.yip);
   if (sample) playYip(sample);
+});
+
+askClose.addEventListener('click', () => { openAskId = null; askDetail.hidden = true; });
+helpSend.addEventListener('click', () => {
+  if (!selectedId) return;
+  const taskVal = helpTask.value;
+  const helperId = helpHelper.value;
+  const spec = taskVal.startsWith('odd:') ? { oddJobId: taskVal.slice(4) } : null;
+  const res = sendHelpAsk(state, selectedId, helperId, spec);
+  if (!res.ok) {
+    helpFeedback.textContent = res.reason;
+  } else {
+    helpFeedback.textContent = `Asked ${helperName(res.ask.helperId)} for help with ${res.ask.task.name}. Waiting for an answer.`;
+  }
+  renderHelp();
+  renderBellBoard();
+  renderLog();
+  renderDetail();
+});
+saveTownBtn.addEventListener('click', () => {
+  try {
+    localStorage.setItem(SAVE_KEY, saveTown(state));
+    saveNote.textContent = `Saved Day ${dayOf(state)}.`;
+  } catch (err) {
+    saveNote.textContent = 'Save failed.';
+  }
+});
+loadTownBtn.addEventListener('click', () => {
+  try {
+    const text = localStorage.getItem(SAVE_KEY);
+    if (!text) { saveNote.textContent = 'No saved town yet.'; return; }
+    state = loadTown(text, rules);
+    selectedId = null;
+    openAskId = null;
+    helpControlSig = '';
+    yipSig = '';
+    cautionLogSig = '';
+    logSig = '';
+    askDetail.hidden = true;
+    helpFeedback.textContent = '';
+    renderChips();
+    renderStatus();
+    renderLog();
+    renderDetail();
+    renderVoices();
+    renderBellBoard();
+    renderHelp();
+    saveNote.textContent = `Loaded Day ${dayOf(state)}.`;
+  } catch (err) {
+    saveNote.textContent = 'Load failed.';
+  }
 });
 
 // ---- helpers ---------------------------------------------------------------
@@ -154,6 +232,7 @@ function select(id) {
   renderChips();
   renderDetail();
   renderVoices();
+  if (typeof renderHelp === 'function') renderHelp();
 }
 
 // ---- drawing ---------------------------------------------------------------
@@ -246,6 +325,15 @@ function draw(now) {
       ctx.fillStyle = '#0e151d';
       ctx.font = `700 ${Math.max(7, r * 0.95)}px system-ui, sans-serif`;
       ctx.fillText('z', cx, cy + 0.5);
+    }
+    // small ? above the asker until the help ask is answered
+    if (c.help && c.help.pendingAskId) {
+      const pending = state.help.asks.find((a) => a.id === c.help.pendingAskId && a.status === 'pending');
+      if (pending) {
+        ctx.fillStyle = '#f2c14e';
+        ctx.font = `800 ${Math.max(11, scale * 1.05)}px system-ui, sans-serif`;
+        ctx.fillText('?', cx, cy - r - scale * 0.75);
+      }
     }
     ctx.font = `700 ${Math.max(8.5, scale * 0.8)}px system-ui, sans-serif`;
     ctx.lineWidth = Math.max(2, scale * 0.24);
@@ -481,13 +569,181 @@ function buildVoiceResets() {
   });
 }
 
+function helperName(id) {
+  const c = state.citizens.find((x) => x.id === id);
+  return c ? c.name : id;
+}
+
+function renderBellBoard() {
+  bellOdd.textContent = '';
+  const head = document.createElement('div');
+  head.className = 'board-head';
+  head.textContent = 'Odd jobber slots — jobs nobody is assigned to';
+  bellOdd.append(head);
+  for (const slot of oddJobberSlots(state)) {
+    const row = document.createElement('div');
+    row.className = 'board-row';
+    const left = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = slot.task;
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    meta.textContent = `${slot.tierLabel} · ${slot.wage} coins flat · ${slot.hours} h`;
+    left.append(name, document.createElement('br'), meta);
+    const right = document.createElement('span');
+    right.className = 'board-status';
+    if (slot.status === 'open') right.textContent = 'no one assigned';
+    else if (slot.status === 'taken') right.textContent = `${helperName(slot.assignedTo)} is on it`;
+    else { right.textContent = 'done today'; right.classList.add('muted'); }
+    row.append(left, right);
+    bellOdd.append(row);
+  }
+}
+
+function renderHelpControls(force = false) {
+  const asker = selectedId ? citizenById(selectedId) : null;
+  const block = asker ? helpAskBlockReason(state, asker) : 'Select a citizen to send a help ask.';
+  const helpers = asker && !block ? helpHelpersFor(state, asker) : [];
+  const slots = oddJobberSlots(state).filter((s) => s.status === 'open' && !s.assignedTo);
+  const sig = `${selectedId || ''}|${block || ''}|${helpers.map((h) => h.id).join(',')}|${slots.map((s) => s.id).join(',')}|${asker ? asker.ownTask.label : ''}`;
+  if (!force && sig === helpControlSig) {
+    const disabled = !(asker && !block && helpers.length);
+    helpTask.disabled = disabled;
+    helpHelper.disabled = disabled;
+    helpSend.disabled = disabled;
+    return;
+  }
+  helpControlSig = sig;
+  helpEligibility.textContent = block || `${asker.name} can ask one citizen for help.`;
+  if (asker && !block && !helpers.length) {
+    helpEligibility.textContent = `${asker.name} is ready, but no other citizen is free to help right now.`;
+  }
+  if (!asker) helpEligibility.textContent = block;
+  const prevTask = helpTask.value;
+  const prevHelper = helpHelper.value;
+  helpTask.textContent = '';
+  helpHelper.textContent = '';
+  if (asker) {
+    const ownTier = rules.help.tiers[rules.help.ownTaskTier];
+    const ownOpt = document.createElement('option');
+    ownOpt.value = 'own';
+    ownOpt.textContent = `Own task: ${asker.ownTask.label} (${ownTier.label}, ${ownTier.wage} coins flat)`;
+    helpTask.append(ownOpt);
+    for (const slot of slots) {
+      const opt = document.createElement('option');
+      opt.value = `odd:${slot.id}`;
+      opt.textContent = `${slot.task} (${slot.tierLabel}, ${slot.wage} coins flat)`;
+      helpTask.append(opt);
+    }
+  }
+  for (const h of helpers) {
+    const opt = document.createElement('option');
+    opt.value = h.id;
+    opt.textContent = `${h.name} (${h.help.freeHoursLeft.toFixed(2)} h free)`;
+    helpHelper.append(opt);
+  }
+  if ([...helpTask.options].some((o) => o.value === prevTask)) helpTask.value = prevTask;
+  if ([...helpHelper.options].some((o) => o.value === prevHelper)) helpHelper.value = prevHelper;
+  const disabled = !(asker && !block && helpers.length);
+  helpTask.disabled = disabled;
+  helpHelper.disabled = disabled;
+  helpSend.disabled = disabled;
+}
+
+function renderAskDetail() {
+  if (!openAskId) { askDetail.hidden = true; return; }
+  const ask = state.help.asks.find((a) => a.id === openAskId);
+  if (!ask) { askDetail.hidden = true; openAskId = null; return; }
+  askDetail.hidden = false;
+  askTitle.textContent = `Help ask: ${helperName(ask.askerId)} → ${helperName(ask.helperId)}`;
+  const lines = [
+    `Task: ${ask.task.name} (${ask.task.tierLabel}, ${ask.task.wage} coins flat, ${ask.task.hours} h)`,
+    `Day: ${ask.day}`,
+    `Status: ${ask.status}`,
+    `Reason: ${ask.reason}`,
+  ];
+  lines.push(ask.answeredAt != null ? `Answered at: ${timeAtTick(ask.answeredAt)}` : 'Waiting for an answer');
+  if (ask.outcome) lines.push(`Outcome: ${ask.outcome}`);
+  if (ask.yesChance != null) lines.push(`Yes chance: ${Math.round(ask.yesChance * 100)}%`);
+  askBody.textContent = lines.join('\n');
+}
+
+function openAskDetail(askId) {
+  openAskId = askId;
+  renderAskDetail();
+  askDetail.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function renderHelp() {
+  const r = helpReadout(state);
+  helpAsksEl.textContent = '';
+  const askHead = document.createElement('div');
+  askHead.className = 'help-subhead';
+  askHead.textContent = `Day ${r.day} asks`;
+  helpAsksEl.append(askHead);
+  if (!r.asks.length) {
+    const p = document.createElement('p');
+    p.className = 'muted voice-empty';
+    p.textContent = 'No help asks yet today.';
+    helpAsksEl.append(p);
+  }
+  for (const ask of r.asks.slice().reverse()) {
+    const row = document.createElement('div');
+    row.className = `help-row ask-${ask.status}`;
+    const title = document.createElement('strong');
+    const status = ask.status === 'accepted' ? 'YES' : ask.status === 'refused' ? 'NO' : ask.status === 'dropped' ? 'DROPPED' : ask.status === 'done' ? 'DONE' : 'WAITING';
+    title.textContent = `${ask.askerName} → ${ask.helperName} · ${status}`;
+    const body = document.createElement('div');
+    body.className = 'muted';
+    body.textContent = `${ask.task.name} (${ask.task.tierLabel}, ${ask.task.wage} coins flat) — ${ask.reason}`;
+    row.append(title, body);
+    helpAsksEl.append(row);
+  }
+  helpHelpersEl.textContent = '';
+  const hhead = document.createElement('div');
+  hhead.className = 'help-subhead';
+  hhead.textContent = 'Helpers — free hours left';
+  helpHelpersEl.append(hhead);
+  const list = document.createElement('div');
+  list.className = 'helper-list';
+  for (const h of r.helpers) {
+    const row = document.createElement('div');
+    row.className = 'helper-row';
+    const name = document.createElement('strong');
+    name.textContent = h.name;
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    const helpState = h.helpedToday >= rules.help.helpsPerDay ? 'helped today' : 'free to help';
+    meta.textContent = `${h.freeHoursLeft.toFixed(2)} h free · ${helpState}${h.busy ? ' · busy' : ''}`;
+    row.append(name, meta);
+    list.append(row);
+  }
+  helpHelpersEl.append(list);
+  renderHelpControls();
+  renderAskDetail();
+}
+
+let logSig = '';
 function renderLog() {
   const events = state.events;
   const slice = events.slice(-40).reverse();
+  const sig = slice.map((e) => `${e.tick}|${e.type || ''}|${e.askId || ''}|${e.text || ''}`).join('~');
+  if (sig === logSig) return;
+  logSig = sig;
   logEl.textContent = '';
   for (const ev of slice) {
     const li = document.createElement('li');
     li.className = ev.type || '';
+    if (ev.askId) {
+      li.classList.add('log-ask');
+      li.tabIndex = 0;
+      li.setAttribute('role', 'button');
+      li.setAttribute('aria-label', `Open help ask: ${ev.text}`);
+      li.addEventListener('click', () => openAskDetail(ev.askId));
+      li.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAskDetail(ev.askId); }
+      });
+    }
     const time = document.createElement('time');
     time.textContent = timeAtTick(ev.tick);
     const text = document.createElement('span');
@@ -522,6 +778,8 @@ function frame(now) {
     renderLog();
     renderDetail();
     renderVoices();
+    renderBellBoard();
+    renderHelp();
     // keep chip labels fresh without rebuilding each frame
     if (chipsEl.children.length !== state.citizens.length) renderChips();
     else {
@@ -546,10 +804,14 @@ renderLog();
 renderDetail();
 buildVoiceResets();
 renderVoices();
+renderBellBoard();
+renderHelp();
 requestAnimationFrame(frame);
 
 // expose a tiny hook so the page can be checked by a test harness
 window.__belfry = {
-  state, rules, get speed() { return speed; }, get paused() { return paused; },
+  get state() { return state; }, rules, get speed() { return speed; }, get paused() { return paused; },
   dayOf, clockOf, seasonOf, voiceReadout, resetCaution, setTownCautionToZero, playYip,
+  oddJobberSlots, sendHelpAsk, answerHelpAsk, helpReadout, helpAskBlockReason, helpHelpersFor,
+  saveTown, loadTown,
 };
