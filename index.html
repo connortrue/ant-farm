@@ -25,7 +25,7 @@
 <main>
   <section class="stage">
     <canvas id="view" aria-label="Town view"></canvas>
-    <div id="hint" class="hint">Tap a citizen to see them. Speed and Pause are at the top.</div>
+    <div id="hint" class="hint">Tap a citizen to see their job, skill and time left. Speed and Pause are at the top.</div>
   </section>
 
   <section id="detail" class="card detail" hidden>
@@ -33,7 +33,10 @@
       <strong id="d-name"></strong>
       <button id="d-close" type="button" class="pill small">Close</button>
     </div>
-    <div id="d-line" class="muted"></div>
+    <div id="d-job" class="muted"></div>
+    <div id="d-where" class="where"></div>
+    <div id="d-doing" class="doing"></div>
+    <div id="d-progress" class="workbar" hidden><i></i></div>
     <div id="d-mood" class="muted"></div>
     <div id="d-needs" class="needs"></div>
   </section>
@@ -41,6 +44,11 @@
   <section class="card">
     <h2>Citizens</h2>
     <div id="citizens" class="chips"></div>
+  </section>
+
+  <section class="card">
+    <h2>Job log</h2>
+    <ol id="joblog" class="log" aria-live="polite"></ol>
   </section>
 
   <section class="card">

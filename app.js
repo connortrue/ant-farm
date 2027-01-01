@@ -1,25 +1,31 @@
 // Belfry town sim: a small living town drawn on a 2D canvas.
-// The town simulation comes from town.mjs (citizens, jobs, needs, mood, day cycle).
+// The town sim lives in town.mjs: travel time, work time, skill checks and
+// supplies that wait on the clock.
 import {
-  createTown, stepTown, townSummary, clockOf, dayOf, hoursOf, seasonOf, moodBand,
-  isLotOpen, TICK_HZ, DAY_TICKS,
+  createTown, stepTown, townSummary, citizenReadout, hoursOf, moodBand, isLotOpen,
+  TICK_HZ, DAY_TICKS,
 } from './town.mjs';
 
 const canvas = document.getElementById('view');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 const logEl = document.getElementById('log');
+const jobLogEl = document.getElementById('joblog');
 const chipsEl = document.getElementById('citizens');
 const pauseBtn = document.getElementById('pause');
 const speedBtns = [...document.querySelectorAll('.speed')];
 const detailEl = document.getElementById('detail');
 const dName = document.getElementById('d-name');
-const dLine = document.getElementById('d-line');
+const dJob = document.getElementById('d-job');
+const dWhere = document.getElementById('d-where');
+const dDoing = document.getElementById('d-doing');
+const dProgress = document.getElementById('d-progress');
 const dMood = document.getElementById('d-mood');
 const dNeeds = document.getElementById('d-needs');
 const dClose = document.getElementById('d-close');
 
 const state = createTown({ seed: 7, citizens: 6 });
+const JOB_EVENT_TYPES = new Set(['built', 'failed', 'interrupted']);
 
 // ---- speed and pause -------------------------------------------------------
 let speed = 1;
@@ -185,8 +191,20 @@ function draw(now) {
     ctx.lineWidth = Math.max(1.2, scale * 0.14);
     ctx.strokeStyle = c.state === 'working' ? '#0e151d' : c.state === 'resting' ? '#9fb0c0' : 'rgba(14,21,29,.45)';
     ctx.stroke();
-    // state mark
-    if (c.state === 'resting') {
+    // state mark above the head
+    const markY = cy - r - scale * 0.8;
+    if (c.state === 'waiting') {
+      ctx.fillStyle = '#f2c14e';
+      ctx.font = `800 ${Math.max(9, scale * 0.95)}px system-ui, sans-serif`;
+      ctx.fillText('!', cx, markY);
+    } else if (c.state === 'working' && c.work) {
+      const bwid = r * 2.6;
+      const frac = Math.max(0, Math.min(1, 1 - c.work.ticksLeft / c.work.ticksTotal));
+      ctx.fillStyle = 'rgba(12, 18, 14, .7)';
+      ctx.fillRect(cx - bwid / 2, markY - 2, bwid, 3.5);
+      ctx.fillStyle = '#f2c14e';
+      ctx.fillRect(cx - bwid / 2, markY - 2, bwid * frac, 3.5);
+    } else if (c.state === 'resting') {
       ctx.fillStyle = '#0e151d';
       ctx.font = `700 ${Math.max(7, r * 0.95)}px system-ui, sans-serif`;
       ctx.fillText('z', cx, cy + 0.5);
@@ -250,7 +268,7 @@ function renderStatus() {
   const band = moodBand(s.avgMood);
   statusEl.innerHTML =
     `<b>Day ${s.day}</b> · ${s.clock} · ${s.season} · ${s.weather} — ` +
-    `mood ${s.avgMood} (${band}) · ${s.working} working · ${s.resting} resting`;
+    `mood ${s.avgMood} (${band}) · ${s.working} working · ${s.waiting} waiting · ${s.resting} resting · ${s.built} built`;
 }
 function renderChips() {
   chipsEl.textContent = '';
@@ -270,9 +288,18 @@ function renderDetail() {
   const c = selectedId ? citizenById(selectedId) : null;
   if (!c) { detailEl.hidden = true; return; }
   detailEl.hidden = false;
-  const lot = state.lots.find((l) => l.id === c.workplaceLot);
+  const r = citizenReadout(state, c);
   dName.textContent = `${c.name}, age ${c.age}`;
-  dLine.textContent = `${c.jobLabel || c.jobId} at ${lot ? lot.name : '?'} · ${c.state} · ${c.coins} coins`;
+  dJob.textContent = `${r.jobLabel} · skill ${r.skill} (${r.skillPct}%) · batch ${r.workSeconds} s · fail ${r.failPct}%`;
+  dWhere.textContent = r.where + (r.etaSeconds != null ? ` — ${r.etaSeconds} s left` : '');
+  dDoing.textContent = (r.doing || '') + (r.leftSeconds != null ? (r.doing ? ' — ' : '') + `${r.leftSeconds} s left` : '');
+  dDoing.classList.toggle('waiting', !!r.waiting);
+  if (r.progress != null) {
+    dProgress.hidden = false;
+    dProgress.firstElementChild.style.width = `${Math.round(r.progress * 100)}%`;
+  } else {
+    dProgress.hidden = true;
+  }
   dMood.textContent = `Mood ${c.mood} (${c.moodBand})${c.moodReasons.length ? ' · ' + c.moodReasons.join(', ') : ''}`;
   dNeeds.textContent = '';
   const rows = [['Hunger', c.needs.hunger, 'hunger'], ['Rest', c.needs.rest, 'rest'], ['Social', c.needs.social, 'social'], ['Fun', c.needs.fun, 'fun']];
@@ -292,11 +319,9 @@ function renderDetail() {
     dNeeds.append(row);
   }
 }
-function renderLog() {
-  const events = state.events;
-  const slice = events.slice(-40).reverse();
-  logEl.textContent = '';
-  for (const ev of slice) {
+function renderList(el, events, limit) {
+  el.textContent = '';
+  for (const ev of events.slice(-limit).reverse()) {
     const li = document.createElement('li');
     li.className = ev.type || '';
     const time = document.createElement('time');
@@ -304,11 +329,15 @@ function renderLog() {
     const text = document.createElement('span');
     text.textContent = ev.text;
     li.append(time, text);
-    logEl.append(li);
+    el.append(li);
   }
 }
+function renderLogs() {
+  renderList(jobLogEl, state.events.filter((e) => JOB_EVENT_TYPES.has(e.type)), 30);
+  renderList(logEl, state.events, 60);
+}
 function trimEvents() {
-  if (state.events.length > 400) state.events.splice(0, state.events.length - 200);
+  if (state.events.length > 1200) state.events.splice(0, state.events.length - 600);
 }
 
 // ---- main loop -------------------------------------------------------------
@@ -330,7 +359,7 @@ function frame(now) {
   if (now - lastUi > 120) {
     lastUi = now;
     renderStatus();
-    renderLog();
+    renderLogs();
     renderDetail();
     // keep chip labels fresh without rebuilding each frame
     if (chipsEl.children.length !== state.citizens.length) renderChips();
@@ -352,9 +381,9 @@ function frame(now) {
 
 renderChips();
 renderStatus();
-renderLog();
+renderLogs();
 renderDetail();
 requestAnimationFrame(frame);
 
 // expose a tiny hook so the page can be checked by a test harness
-window.__belfry = { state, get speed() { return speed; }, get paused() { return paused; }, dayOf, clockOf, seasonOf };
+window.__belfry = { state, get speed() { return speed; }, get paused() { return paused; }, citizenReadout };

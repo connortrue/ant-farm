@@ -45,6 +45,12 @@ main { padding: 0 12px; display: grid; gap: 10px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; min-width: 0; }
 .muted { color: var(--muted); font-size: 13px; }
 
+.where { margin-top: 4px; font-size: 14px; font-weight: 700; }
+.doing { font-size: 13.5px; color: var(--text); }
+.doing.waiting { color: var(--warn); }
+.workbar { height: 7px; border-radius: 99px; background: #0e1721; overflow: hidden; margin: 6px 0 4px; }
+.workbar > i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
@@ -71,6 +77,10 @@ main { padding: 0 12px; display: grid; gap: 10px; }
 .log li.day time, .log li.dawn time { color: var(--accent); }
 .log li.weather time { color: #c8d6e5; }
 .log li.therapy time, .log li.tavern time { color: #c98de0; }
+.log li.built time { color: var(--ok); }
+.log li.failed time { color: var(--bad); }
+.log li.failed span { color: #f3b7ad; }
+.log li.interrupted time { color: var(--warn); }
 
 @media (min-width: 720px) {
   body { max-width: 720px; margin: 0 auto; }
