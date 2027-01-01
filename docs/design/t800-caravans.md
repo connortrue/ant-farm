@@ -79,3 +79,5 @@ New `tests/caravans.test.mjs` covers:
 - T-800: returning caravans keep draining supplies and member needs every tick on the way home, with road needs accumulated to three decimals so small per-tick changes are kept.
 - T-800: `loadTown` backfills missing town lots, so Eastmere gets its lots and arrivals get a home lot and a workplace lot in Eastmere.
 - T-801: when all homeland caution values tie, `voiceReadout` names the citizen's own homeland.
+
+Merged into main: T-801, T-803 and T-800 are merged as one set; the full test suite passes 41 tests.
