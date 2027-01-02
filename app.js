@@ -123,10 +123,10 @@ function playYip(sample) {
   osc.frequency.exponentialRampToValueAtTime(Math.max(60, sample.endFrequency), now + sample.duration);
   filter.type = 'bandpass';
   filter.frequency.setValueAtTime(sample.formant, now);
-  filter.Q.setValueAtTime(3 + sample.yipShape * 5, now);
+  filter.Q.setValueAtTime(1, now);
   const attack = 0.01 + (1 - sample.yipShape) * 0.04;
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.16, now + attack);
+  gain.gain.exponentialRampToValueAtTime(0.9, now + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + sample.duration);
   osc.connect(filter).connect(gain).connect(audioCtx.destination);
   osc.start(now);
