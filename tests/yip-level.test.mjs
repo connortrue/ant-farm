@@ -1,4 +1,6 @@
 // T-833: offline level check for playYip in app.js.
+// The test runs the real playYip() source from app.js against a fake
+// AudioContext, records the graph it builds, and renders that exact graph.
 // Run: node --test tests/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,16 +10,124 @@ import { createTown, generateYips, voiceReadout } from '../town.mjs';
 const rules = JSON.parse(readFileSync(new URL('../rules/accents.json', import.meta.url), 'utf8'));
 const appSrc = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 
-function matchOne(re, label) {
-  const m = appSrc.match(re);
-  assert.ok(m, `app.js playYip should set ${label}`);
-  return m;
+// Take the playYip function out of app.js so the test uses the shipped code.
+function extractFunction(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `app.js should define ${name}`);
+  let depth = 0;
+  for (let i = src.indexOf('{', start); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(start, i + 1);
+    }
+  }
+  throw new Error(`could not find the end of ${name}`);
+}
+const playYipSrc = extractFunction(appSrc, 'playYip');
+
+function makeParam() {
+  const events = [];
+  return {
+    events,
+    setValueAtTime(value, time) { events.push({ kind: 'set', value, time }); },
+    exponentialRampToValueAtTime(value, time) { events.push({ kind: 'exp', value, time }); },
+  };
 }
 
-// Read the playback recipe from app.js so the test fails if the level slips back.
-const filterType = matchOne(/filter\.type\s*=\s*'([^']+)'/, 'the filter type')[1];
-const qExpr = matchOne(/filter\.Q\.setValueAtTime\(([^,]+),\s*now\)/, 'the filter Q')[1];
-const peakGain = Number(matchOne(/gain\.gain\.exponentialRampToValueAtTime\(([0-9.]+),\s*now \+ attack\)/, 'the gain peak')[1]);
+// Run the real playYip() with a fake AudioContext that records each node,
+// its parameters and its connections.
+function recordGraph(sample) {
+  const nodes = [];
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    destination: { kind: 'destination' },
+    resume() {},
+    createOscillator() {
+      const n = {
+        kind: 'oscillator', type: 'sine', frequency: makeParam(),
+        connections: [], startedAt: null, stoppedAt: null,
+        connect(dest) { this.connections.push(dest); return dest; },
+        start(t) { this.startedAt = t; },
+        stop(t) { this.stoppedAt = t; },
+      };
+      nodes.push(n);
+      return n;
+    },
+    createBiquadFilter() {
+      const n = {
+        kind: 'biquad', type: 'lowpass', frequency: makeParam(), Q: makeParam(),
+        connections: [],
+        connect(dest) { this.connections.push(dest); return dest; },
+      };
+      nodes.push(n);
+      return n;
+    },
+    createGain() {
+      const n = {
+        kind: 'gain', gain: makeParam(),
+        connections: [],
+        connect(dest) { this.connections.push(dest); return dest; },
+      };
+      nodes.push(n);
+      return n;
+    },
+  };
+  const AudioCtor = function FakeAudioContext() { return ctx; };
+  const playYip = new Function('window', 'audioCtx', `${playYipSrc}\nreturn playYip;`)(
+    { AudioContext: AudioCtor },
+    null,
+  );
+  assert.equal(playYip(sample), true, 'playYip should start playback');
+  return { ctx, nodes };
+}
+
+// Read the graph playYip built and check the node order: osc -> filter -> gain -> destination.
+function graphFor(sample) {
+  const { ctx, nodes } = recordGraph(sample);
+  const oscs = nodes.filter((n) => n.kind === 'oscillator');
+  const filters = nodes.filter((n) => n.kind === 'biquad');
+  const gains = nodes.filter((n) => n.kind === 'gain');
+  assert.equal(oscs.length, 1, 'playYip should create one oscillator');
+  assert.equal(filters.length, 1, 'playYip should create one biquad filter');
+  assert.equal(gains.length, 1, 'playYip should create one gain');
+  assert.equal(nodes.length, 3, 'playYip should build exactly three nodes');
+  const osc = oscs[0];
+  const filter = filters[0];
+  const gain = gains[0];
+  assert.equal(osc.connections.length, 1, 'oscillator connects to one node');
+  assert.equal(osc.connections[0], filter, 'oscillator connects to the filter');
+  assert.equal(filter.connections.length, 1, 'filter connects to one node');
+  assert.equal(filter.connections[0], gain, 'filter connects to the gain');
+  assert.equal(gain.connections.length, 1, 'gain connects to one node');
+  assert.equal(gain.connections[0], ctx.destination, 'gain connects to the destination');
+  assert.ok(osc.startedAt !== null && osc.stoppedAt !== null, 'oscillator starts and stops');
+  assert.ok(osc.stoppedAt > osc.startedAt, 'oscillator stop time is after start time');
+  return { osc, filter, gain };
+}
+
+// Value of a Web Audio AudioParam at time t: step sets and exponential ramps.
+function paramAt(events, t, initial = 0) {
+  let value = initial;
+  let prevTime = 0;
+  for (const ev of events) {
+    if (ev.kind === 'set') {
+      if (t < ev.time) return value;
+      value = ev.value;
+      prevTime = ev.time;
+    } else {
+      if (t < ev.time) {
+        if (ev.time <= prevTime) return ev.value;
+        const k = Math.max(0, (t - prevTime) / (ev.time - prevTime));
+        return value * Math.pow(ev.value / value, k);
+      }
+      value = ev.value;
+      prevTime = ev.time;
+    }
+  }
+  return value;
+}
 
 const SR = 44100;
 
@@ -34,6 +144,9 @@ function biquadCoeffs(type, f0, q) {
   if (type === 'lowpass') {
     b0 = (1 - cosw) / 2; b1 = 1 - cosw; b2 = b0;
     a0 = 1 + alpha; a1 = -2 * cosw; a2 = 1 - alpha;
+  } else if (type === 'highpass') {
+    b0 = (1 + cosw) / 2; b1 = -(1 + cosw); b2 = b0;
+    a0 = 1 + alpha; a1 = -2 * cosw; a2 = 1 - alpha;
   } else if (type === 'bandpass') {
     b0 = alpha; b1 = 0; b2 = -alpha;
     a0 = 1 + alpha; a1 = -2 * cosw; a2 = 1 - alpha;
@@ -46,28 +159,20 @@ function biquadCoeffs(type, f0, q) {
 function oscSample(type, phase) {
   if (type === 'sine') return Math.sin(phase);
   if (type === 'triangle') return (2 / Math.PI) * Math.asin(Math.sin(phase));
-  return 2 * (phase / (2 * Math.PI) - Math.floor(phase / (2 * Math.PI) + 0.5));
+  if (type === 'sawtooth') return 2 * (phase / (2 * Math.PI) - Math.floor(phase / (2 * Math.PI) + 0.5));
+  throw new Error(`unsupported oscillator type: ${type}`);
 }
 
-// Same graph as playYip: oscillator -> biquad filter -> gain -> destination.
-function renderYip(sample) {
-  const q = Function('sample', `return ${qExpr};`)(sample);
-  const { b0, b1, b2, a1, a2 } = biquadCoeffs(filterType, sample.formant, q);
-  const oscType = sample.yipShape > 0.6 ? 'sawtooth' : sample.yipShape < 0.3 ? 'sine' : 'triangle';
-  const attack = 0.01 + (1 - sample.yipShape) * 0.04;
-  const dur = sample.duration;
-  const f0 = sample.baseFrequency;
-  const f1 = Math.max(60, sample.endFrequency);
-  const total = Math.ceil((dur + 0.02) * SR);
-  const phaseAt = (t) => {
-    if (Math.abs(f1 - f0) < 1e-9) return 2 * Math.PI * f0 * t;
-    return 2 * Math.PI * f0 * dur / Math.log(f1 / f0) * (Math.pow(f1 / f0, Math.min(t, dur) / dur) - 1);
-  };
-  const gainAt = (t) => {
-    if (t < attack) return 0.0001 * Math.pow(peakGain / 0.0001, t / attack);
-    if (t < dur) return peakGain * Math.pow(0.0001 / peakGain, (t - attack) / (dur - attack));
-    return 0;
-  };
+// Render the recorded playYip graph: oscillator -> biquad filter -> gain.
+export function renderYip(sample) {
+  const { osc, filter, gain } = graphFor(sample);
+  const startAt = osc.startedAt;
+  const stopAt = osc.stoppedAt;
+  const filterFreq = paramAt(filter.frequency.events, startAt);
+  const filterQ = paramAt(filter.Q.events, startAt);
+  const { b0, b1, b2, a1, a2 } = biquadCoeffs(filter.type, filterFreq, filterQ);
+  const total = Math.ceil((stopAt - startAt) * SR);
+  let phase = 0;
   let x1 = 0;
   let x2 = 0;
   let y1 = 0;
@@ -75,15 +180,30 @@ function renderYip(sample) {
   let peak = 0;
   let sum = 0;
   for (let i = 0; i < total; i++) {
-    const t = i / SR;
-    const x = oscSample(oscType, phaseAt(t)) * gainAt(t);
-    const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = x;
-    y2 = y1; y1 = y;
+    const t = startAt + i / SR;
+    const freq = paramAt(osc.frequency.events, t);
+    phase += (2 * Math.PI * freq) / SR;
+    const oscOut = oscSample(osc.type, phase);
+    const filtered = b0 * oscOut + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = oscOut;
+    y2 = y1;
+    y1 = filtered;
+    const y = filtered * paramAt(gain.gain.events, t, 1);
     if (Math.abs(y) > peak) peak = Math.abs(y);
     sum += y * y;
   }
   return { peak, rms: Math.sqrt(sum / total) };
+}
+
+// Recorded filter and gain values, straight from the graph playYip builds.
+export function recordedRecipe(sample) {
+  const { filter, gain } = graphFor(sample);
+  return {
+    filterType: filter.type,
+    q: paramAt(filter.Q.events, 0),
+    gainPeak: Math.max(...gain.gain.events.filter((e) => e.kind === 'exp').map((e) => e.value)),
+  };
 }
 
 test('yip level: offline render of the playYip graph peaks at 0.05 or more and does not clip', () => {
@@ -106,5 +226,16 @@ test('yip choices: all four yips for a citizen keep distinct pitch and peaks', (
     const peaks = yips.map((y) => renderYip(y).peak);
     assert.ok(peaks.every((p) => p >= 0.05 && p < 1));
     assert.ok(Math.max(...peaks) - Math.min(...peaks) > 0.005, `${c.name} yips keep distinct levels`);
+  }
+});
+
+test('yip recipe guard: Q is not back in the old 3-8 range and gain peak is not back at 0.16', () => {
+  for (const h of rules.homelands) {
+    for (const y of generateYips(rules, h.id)) {
+      const r = recordedRecipe(y);
+      assert.equal(r.filterType, 'bandpass', `${h.id} yip ${y.index} should use a bandpass filter`);
+      assert.ok(r.q > 0 && r.q < 2, `${h.id} yip ${y.index} Q ${r.q} is back in the old high range`);
+      assert.ok(r.gainPeak >= 0.5, `${h.id} yip ${y.index} gain peak ${r.gainPeak} is back at the old quiet level`);
+    }
   }
 });
